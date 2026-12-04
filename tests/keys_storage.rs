@@ -264,3 +264,28 @@ fn ed25519_keys_load_from_base64_config_values() {
         message(ed.public(b"short"))
     );
 }
+
+#[test]
+fn ed25519_config_values_are_not_trimmed() {
+    // PHP's requireConfigString trims only to spot a blank value; the key bytes keep their
+    // whitespace, so a padded value never matches the `base64:` prefix or the key length.
+    let keys = golden("keys");
+    let encoded = crypto_for_rust_laravel::codec::base64::encode(hex(&keys["ed25519"], "public"));
+    let ed = crypto().keys().ed25519();
+    for padded in [
+        format!(" base64:{encoded}"),
+        format!("base64:{encoded} "),
+        format!("\tbase64:{encoded}\n"),
+    ] {
+        assert_eq!(
+            message(ed.public_from_config("k", &Secret::from(padded.as_str()))),
+            message(ed.public(b"short")),
+            "{padded:?}"
+        );
+    }
+    let raw = " ".repeat(32);
+    assert_eq!(
+        message(ed.public_from_config("k", &Secret::from(raw.as_str()))),
+        "Config key [k] holds no key material (missing, blank, or not a string)."
+    );
+}
