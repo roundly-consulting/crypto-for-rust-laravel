@@ -3,7 +3,7 @@
 mod common;
 
 use common::{DIR, golden, hex, text};
-use crypto_for_rust_laravel::signature::Algorithm;
+use crypto_for_rust_laravel::signature::{Algorithm, Signer, Verifier};
 use crypto_for_rust_laravel::{CryptoServiceProvider, crypto};
 use laravel::storage;
 use laravel::testing::prelude::*;
@@ -219,4 +219,48 @@ fn key_loaders_delegate_to_the_key_types() {
             .is_ok()
     );
     assert!(crypto().keys().rsa().generate(2048).is_ok());
+}
+
+#[test]
+fn ed25519_keys_load_from_base64_config_values() {
+    let keys = golden("keys");
+    let signatures = golden("signatures");
+    let encode = |bytes: &[u8]| crypto_for_rust_laravel::codec::base64::encode(bytes);
+    let secret = Secret::from(format!("base64:{}", encode(&hex(&keys["ed25519"], "secret"))));
+    let public = Secret::from(format!("base64:{}", encode(&hex(&keys["ed25519"], "public"))));
+    let ed = crypto().keys().ed25519();
+
+    let signing = ed.private_from_config("ED25519_SECRET", &secret).expect("reads");
+    let verifying = ed.public_from_config("ED25519_PUBLIC", &public).expect("reads");
+    assert_eq!(
+        verifying.public_key().as_slice(),
+        hex(&keys["ed25519"], "public").as_slice()
+    );
+    for case in common::list(&signatures, "deterministic") {
+        if text(case, "alg") != "EdDSA" {
+            continue;
+        }
+        let message = hex(case, "message");
+        let signature = crypto_for_rust_laravel::signature::EdDsa::new(signing.clone())
+            .sign(&message)
+            .expect("signs");
+        assert_eq!(
+            crypto_for_rust_laravel::codec::hex::encode(&signature),
+            text(case, "signature")
+        );
+        assert!(crypto_for_rust_laravel::signature::EdDsa::new(verifying.clone()).verify(&message, &signature));
+    }
+
+    assert_eq!(
+        message(ed.public_from_config("k", &Secret::from("base64:not base64"))),
+        message(ed.public(b"short"))
+    );
+    assert_eq!(
+        message(ed.private_from_config("k", &Secret::from(format!("base64:{}", encode(&[7u8; 32]))))),
+        message(ed.private(b"short"))
+    );
+    assert_eq!(
+        message(ed.public_from_config("k", &Secret::from("base64:"))),
+        message(ed.public(b"short"))
+    );
 }

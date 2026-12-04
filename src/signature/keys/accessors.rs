@@ -201,18 +201,27 @@ impl Ed25519Keys {
         OkpKey::from_secret_key(storage::read(disk, path).await?)
     }
 
-    /// The raw public key in a config field.
+    /// The raw 32-byte public key in a config field.
     ///
-    /// Fails on a blank value and a length other than 32.
+    /// Write the key as `base64:` followed by its padded standard base64
+    /// (`ED25519_PUBLIC=base64:…`). A value without the prefix is taken as the key's own bytes,
+    /// as PHP reads its config string.
+    ///
+    /// Fails on a blank value, malformed base64 after the prefix, and a length other than 32.
     pub fn public_from_config(&self, name: &str, value: &Secret) -> Result<OkpKey> {
-        OkpKey::ed25519(storage::config(name, value)?)
+        OkpKey::ed25519(storage::config_bytes(name, value, "Ed25519 public")?)
     }
 
-    /// The 64-byte secret key in a config field.
+    /// The 64-byte libsodium secret key (`seed ‖ public`) in a config field.
     ///
-    /// Fails on a blank value, and as [`OkpKey::from_secret_key`] does.
+    /// Write the key as `base64:` followed by its padded standard base64
+    /// (`ED25519_SECRET=base64:…`). A value without the prefix is taken as the key's own bytes,
+    /// as PHP reads its config string.
+    ///
+    /// Fails on a blank value, malformed base64 after the prefix, and as
+    /// [`OkpKey::from_secret_key`] does.
     pub fn private_from_config(&self, name: &str, value: &Secret) -> Result<OkpKey> {
-        OkpKey::from_secret_key(storage::config(name, value)?)
+        OkpKey::from_secret_key(storage::config_bytes(name, value, "Ed25519 secret")?)
     }
 
     /// The secret key at `path` on `disk`, generated first when there is none.

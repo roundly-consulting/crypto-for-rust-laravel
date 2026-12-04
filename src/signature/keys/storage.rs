@@ -28,6 +28,27 @@ pub(crate) fn config<'a>(name: &str, value: &'a package_toolkit_for_rust_laravel
     Ok(text)
 }
 
+/// The raw key bytes of a config field: `base64:` followed by padded standard base64 (Laravel's
+/// `APP_KEY` convention), or else the value's own bytes.
+///
+/// PHP reads the config string's bytes as they are; a PHP host decodes binary key material in its
+/// config file. A Rust config value is UTF-8 text from the environment, so the prefix is how a host
+/// hands over binary keys. Malformed base64 fails as `unreadable` does, the same error a wrong
+/// length gives.
+pub(crate) fn config_bytes(
+    name: &str,
+    value: &package_toolkit_for_rust_laravel::config::Secret,
+    unreadable: &str,
+) -> Result<Zeroizing<Vec<u8>>> {
+    let text = config(name, value)?;
+    match text.strip_prefix("base64:") {
+        Some(encoded) => crate::codec::base64::decode(encoded)
+            .map(Zeroizing::new)
+            .map_err(|_| KeyLoad::Unreadable(unreadable.to_owned()).into()),
+        None => Ok(Zeroizing::new(text.as_bytes().to_vec())),
+    }
+}
+
 /// The bytes at `path`, generated and written first when there are none. Concurrent first boots
 /// serialise on a lock file and re-check, so exactly one key is minted, and every caller reads
 /// back what is stored.

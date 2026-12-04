@@ -36,3 +36,5 @@ All notable changes to `crypto-for-rust-laravel` are documented in this file. Th
 - The key-generation lock lives in the app's owner-only storage directory, not the shared temp
   directory, so another local user can't block or redirect it.
 - JSON parse errors carry PHP's error kind (control character, UTF-16, state mismatch).
+- `keys().ed25519().public_from_config` / `private_from_config` read a `base64:`-prefixed value as
+  base64, so a real (binary) Ed25519 key loads from the environment.
