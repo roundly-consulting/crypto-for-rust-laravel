@@ -18,7 +18,7 @@
 </p>
 <!-- roundly-badges:end -->
 
-# Cryptographic Primitives for Laravel Rust
+# Cryptographic Primitives for Rust Laravel
 
 Native cryptographic and encoding primitives for Laravel Rust: JWS/JOSE and JWK, TOTP/HOTP,
 WebAuthn signature verification, HMAC, AES-256-GCM, X.509, CSPRNG tokens and codecs. Every token,
