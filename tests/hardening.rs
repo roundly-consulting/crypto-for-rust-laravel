@@ -293,3 +293,107 @@ fn jwk_json_errors_carry_php_messages() {
         assert!(error.contains(message), "{document}: {error}");
     }
 }
+
+/// An app whose base path (and so storage path) is a fresh directory the test owns.
+fn base_root(test: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("crypto-hardening-{test}-{}", std::process::id()))
+}
+
+fn create_for_the_planted_lock() -> Application {
+    create_with_a_private_base_path(base_root("planted"))
+}
+
+fn create_for_the_private_lock() -> Application {
+    create_with_a_private_base_path(base_root("private"))
+}
+
+fn create_with_a_private_base_path(root: std::path::PathBuf) -> Application {
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("creates the base path");
+    testing_for_rust_laravel::app::configure(DIR, CryptoServiceProvider)
+        .with_config(move |config, _| config.app.base_path = root.clone())
+        .create()
+}
+
+/// The lock file the shared temp directory held before: anyone on the host could create it.
+fn old_temp_lock(disk: &str, path: &str) -> std::path::PathBuf {
+    let key = hex::encode(ring::digest::digest(
+        &ring::digest::SHA256,
+        format!("{disk}\0{path}").as_bytes(),
+    ));
+    std::env::temp_dir().join(format!("crypto-key-{key}.lock"))
+}
+
+#[laravel::test(app = create_for_the_planted_lock)]
+async fn a_lock_planted_in_the_shared_temp_dir_neither_blocks_nor_redirects(_app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    // A held lock on the old path: generation used to wait on it forever.
+    let held = old_temp_lock("local", "held.key");
+    let _ = std::fs::remove_file(&held);
+    let holder = std::fs::File::create(&held).expect("creates the planted lock");
+    holder.lock().expect("holds it");
+    let generated = tokio::time::timeout(
+        Duration::from_secs(5),
+        crypto().keys().hmac().from_storage_or_generate("local", "held.key", 32),
+    )
+    .await;
+    assert!(matches!(generated, Ok(Ok(_))), "a planted lock blocked generation");
+    drop(holder);
+    let _ = std::fs::remove_file(&held);
+
+    // A dangling symlink on the old path: opening it used to create the file it points to.
+    let linked = old_temp_lock("local", "linked.key");
+    let target = base_root("planted").with_extension("target");
+    let _ = std::fs::remove_file(&linked);
+    let _ = std::fs::remove_file(&target);
+    std::os::unix::fs::symlink(&target, &linked).expect("plants the symlink");
+    crypto()
+        .keys()
+        .hmac()
+        .from_storage_or_generate("local", "linked.key", 32)
+        .await?;
+    assert!(!target.exists(), "the lock followed a planted symlink");
+    let _ = std::fs::remove_file(&linked);
+    let _ = std::fs::remove_dir_all(base_root("planted"));
+    Ok(())
+}
+
+#[laravel::test(app = create_for_the_private_lock)]
+async fn the_lock_file_is_owner_only_and_never_a_symlink(_app: Application) -> laravel::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let _disk = storage::fake("local")?;
+    crypto()
+        .keys()
+        .hmac()
+        .from_storage_or_generate("local", "one.key", 32)
+        .await?;
+    let locks = base_root("private").join("storage/framework/crypto-locks");
+    let directory = std::fs::symlink_metadata(&locks).expect("the lock directory exists");
+    assert_eq!(directory.permissions().mode() & 0o777, 0o700);
+    let entries: Vec<_> = std::fs::read_dir(&locks)
+        .expect("lists")
+        .collect::<std::io::Result<_>>()?;
+    assert_eq!(entries.len(), 1);
+    let lock = std::fs::symlink_metadata(entries[0].path()).expect("the lock file");
+    assert!(lock.file_type().is_file());
+    assert_eq!(lock.permissions().mode() & 0o777, 0o600);
+
+    // A symlink in the lock's place is refused, and its target is never created.
+    let key = hex::encode(ring::digest::digest(&ring::digest::SHA256, "local\0two.key".as_bytes()));
+    let target = base_root("private").with_extension("target");
+    let _ = std::fs::remove_file(&target);
+    std::os::unix::fs::symlink(&target, locks.join(format!("crypto-key-{key}.lock"))).expect("plants");
+    let result = crypto()
+        .keys()
+        .hmac()
+        .from_storage_or_generate("local", "two.key", 32)
+        .await;
+    assert!(
+        matches!(result, Err(CryptoError::KeyLoad(KeyLoad::Unlockable { .. }))),
+        "{result:?}"
+    );
+    assert!(!target.exists());
+    let _ = std::fs::remove_dir_all(base_root("private"));
+    Ok(())
+}

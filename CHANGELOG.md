@@ -33,4 +33,6 @@ All notable changes to `crypto-for-rust-laravel` are documented in this file. Th
 - Two-digit `UTCTime` years below 68 are 20xx, as PHP reads certificate dates.
 - Certificates and keys OpenSSL refuses (malformed OIDs, BIT STRINGs, name values, non-SEQUENCE
   key containers, RSA PKCS#8 parameters other than NULL) are refused.
+- The key-generation lock lives in the app's owner-only storage directory, not the shared temp
+  directory, so another local user can't block or redirect it.
 - JSON parse errors carry PHP's error kind (control character, UTF-16, state mismatch).

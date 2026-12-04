@@ -106,30 +106,79 @@ fn is_public(disk_name: &str) -> bool {
     false
 }
 
-/// An exclusive OS file lock in the system temp directory, keyed by disk and path. Released on
-/// drop.
+/// An exclusive OS file lock in the app's own `storage/framework/crypto-locks` directory (owner-only),
+/// keyed by disk and path. Released on drop. The shared temp directory is never used: any local
+/// user could pre-create or symlink a lock there and block or redirect key generation.
 fn lock(disk_name: &str, path: &str) -> impl Future<Output = Result<std::fs::File>> + Send {
     let key =
         crate::codec::hex::encode(crate::hash::HashAlgorithm::Sha256.hash(format!("{disk_name}\0{path}").as_bytes()));
-    let file = std::env::temp_dir().join(format!("crypto-key-{key}.lock"));
+    let directory = laravel::config().app.storage_path("framework/crypto-locks");
     let unlockable = KeyLoad::Unlockable {
         disk: disk_name.to_owned(),
         path: path.to_owned(),
     };
     async move {
         tokio::task::spawn_blocking(move || {
-            let handle = std::fs::OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .write(true)
-                .open(&file)
-                .ok()?;
-            handle.lock().ok()?;
-            Some(handle)
+            let file = private_lock_file(&directory, &format!("crypto-key-{key}.lock")).ok()?;
+            file.lock().ok()?;
+            Some(file)
         })
         .await
         .ok()
         .flatten()
         .ok_or_else(|| unlockable.into())
+    }
+}
+
+/// Opens (creating it owner-only first, `O_CREAT | O_EXCL`) the regular file `name` in the
+/// owner-only `directory`. Neither the directory nor the file may be a symlink, and the file opened
+/// must be the one checked, so a swap between the check and the open is refused too.
+fn private_lock_file(directory: &std::path::Path, name: &str) -> std::io::Result<std::fs::File> {
+    use std::io::{Error, ErrorKind};
+
+    let refused = || Error::new(ErrorKind::PermissionDenied, "not a private lock file");
+    create_private_directory(directory)?;
+    if !std::fs::symlink_metadata(directory)?.file_type().is_dir() {
+        return Err(refused());
+    }
+    let file = directory.join(name);
+    let mut create = std::fs::OpenOptions::new();
+    // `create_new` is `O_CREAT | O_EXCL`, which never follows a symlink, even a dangling one.
+    create.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut create, 0o600);
+    match create.open(&file) {
+        Ok(handle) => return Ok(handle),
+        Err(error) if error.kind() != ErrorKind::AlreadyExists => return Err(error),
+        Err(_) => {}
+    }
+    let checked = std::fs::symlink_metadata(&file)?;
+    if !checked.file_type().is_file() {
+        return Err(refused());
+    }
+    let handle = std::fs::OpenOptions::new().write(true).open(&file)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+
+        let opened = handle.metadata()?;
+        if (opened.dev(), opened.ino()) != (checked.dev(), checked.ino()) {
+            return Err(refused());
+        }
+    }
+    Ok(handle)
+}
+
+/// `directory` and its missing parents; the lock directory itself is owner-only (`0700`).
+fn create_private_directory(directory: &std::path::Path) -> std::io::Result<()> {
+    if let Some(parent) = directory.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    match builder.create(directory) {
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        result => result,
     }
 }
