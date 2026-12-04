@@ -1,4 +1,10 @@
+use std::collections::HashSet;
+
 use crate::error::{CryptoError, MalformedCbor, Result};
+
+/// The most items reserved up front: a declared length is only bounded by the remaining input,
+/// so nested containers could otherwise reserve many times the input's size before failing.
+const MAX_RESERVED: usize = 1024;
 
 /// A decoded CBOR item of the supported subset.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -151,7 +157,7 @@ fn read_item(bytes: &[u8], offset: &mut usize, depth: usize) -> Result<CborValue
             if offset.saturating_add(length) > bytes.len() {
                 return Err(MalformedCbor::ArrayLength.into());
             }
-            let mut items = Vec::with_capacity(length);
+            let mut items = Vec::with_capacity(length.min(MAX_RESERVED));
             for _ in 0..length {
                 items.push(read_item(bytes, offset, depth + 1)?);
             }
@@ -232,7 +238,9 @@ fn read_map_entries(
     if offset.saturating_add(length) > bytes.len() {
         return Err(MalformedCbor::MapLength.into());
     }
-    let mut map: Vec<(CborKey, MajorType, CborValue)> = Vec::with_capacity(length);
+    let mut map: Vec<(CborKey, MajorType, CborValue)> = Vec::with_capacity(length.min(MAX_RESERVED));
+    // A set beside the entries keeps the duplicate check linear (PHP: `array_key_exists`).
+    let mut seen: HashSet<CborKey> = HashSet::with_capacity(length.min(MAX_RESERVED));
     for _ in 0..length {
         let key = match read_item(bytes, offset, depth + 1)? {
             CborValue::Integer(value) => CborKey::Integer(value),
@@ -245,7 +253,7 @@ fn read_map_entries(
         {
             return Err(MalformedCbor::IntegerTextKey.into());
         }
-        if map.iter().any(|(existing, _, _)| *existing == key) {
+        if !seen.insert(key.clone()) {
             return Err(MalformedCbor::DuplicateKey.into());
         }
         let major = MajorType::of(*bytes.get(*offset).ok_or(MalformedCbor::UnexpectedEnd)?);

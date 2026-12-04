@@ -1,14 +1,21 @@
 //! The certificate skeleton OpenSSL's `d2i_X509` insists on, read leniently (any tag, any
 //! definite length), to tell "not a certificate" apart from "a certificate whose fields this
-//! crate's strict DER walk refuses".
+//! crate's strict DER walk refuses". The content checks `d2i_X509` makes are made here too:
+//! object identifiers, BIT STRINGs and name values OpenSSL can't decode make the certificate
+//! unreadable, as they do in the PHP twin.
 
 /// What the lenient read found.
 pub(crate) struct Read {
     /// The bytes the certificate spans.
     pub length: usize,
-    /// Whether any length was not minimally encoded (OpenSSL would rewrite it).
+    /// Whether OpenSSL would rewrite any encoding: a length that is not minimal, or a BIT STRING
+    /// whose unused bits are not zero.
     pub non_minimal: bool,
 }
+
+/// The universal tags OpenSSL accepts as a name attribute's value (`B_ASN1_PRINTABLE`, with the
+/// tags it maps to `B_ASN1_UNKNOWN`). Only SEQUENCE (16) is constructed.
+const NAME_VALUE_TAGS: [u8; 17] = [3, 7, 8, 9, 11, 12, 13, 14, 15, 16, 18, 19, 20, 22, 28, 29, 30];
 
 struct Tlv {
     identifier: u8,
@@ -22,6 +29,91 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
+    fn contents(&self, tlv: &Tlv) -> &[u8] {
+        self.bytes.get(tlv.start..tlv.end).unwrap_or_default()
+    }
+
+    /// An OBJECT IDENTIFIER OpenSSL decodes (`c2i_ASN1_OBJECT`): not empty, the last octet ends a
+    /// subidentifier, and no subidentifier starts with a padding octet `0x80`.
+    fn object_identifier(&self, tlv: &Tlv) -> bool {
+        let contents = self.contents(tlv);
+        tlv.identifier == 0x06
+            && contents.last().is_some_and(|last| last & 0x80 == 0)
+            && contents
+                .iter()
+                .enumerate()
+                .all(|(index, byte)| *byte != 0x80 || (index > 0 && contents[index - 1] & 0x80 != 0))
+    }
+
+    /// An `ANY` value (algorithm parameters) as `ASN1_TYPE` decodes it: an OBJECT IDENTIFIER must
+    /// be valid, a NULL empty and a BOOLEAN one octet; other types are kept as they are.
+    fn any(&self, tlv: &Tlv) -> bool {
+        match tlv.identifier {
+            0x06 => self.object_identifier(tlv),
+            0x05 => tlv.start == tlv.end,
+            0x01 => tlv.end - tlv.start == 1,
+            _ => true,
+        }
+    }
+
+    /// A BIT STRING OpenSSL decodes (`c2i_ASN1_BIT_STRING`): an unused-bits octet of at most 7.
+    fn bit_string(&self, tlv: &Tlv) -> bool {
+        self.contents(tlv).first().is_some_and(|unused| *unused <= 7)
+    }
+
+    /// The signature BIT STRING, which (unlike the TBS fields, whose encoding OpenSSL keeps) is
+    /// re-encoded: unused bits that are not zero, or that pad nothing, come back rewritten.
+    fn signature(&mut self, tlv: &Tlv) -> bool {
+        let contents = self.contents(tlv);
+        let Some((&unused, data)) = contents.split_first() else {
+            return false;
+        };
+        if unused > 7 {
+            return false;
+        }
+        let padded = match data.last() {
+            Some(last) => last & ((1u8 << unused) - 1) != 0,
+            None => unused != 0,
+        };
+        if padded {
+            self.non_minimal = true;
+        }
+        true
+    }
+
+    /// A name attribute's value OpenSSL decodes and can canonicalise (`x509_name_canon`): a
+    /// universal string type it accepts, valid UTF-8, BMP or UCS-4 where it converts them.
+    fn name_value(&mut self, tlv: &Tlv) -> bool {
+        let identifier = tlv.identifier;
+        let tag = identifier & 0x1F;
+        let constructed = identifier & 0x20 != 0;
+        if identifier & 0xC0 != 0 || !NAME_VALUE_TAGS.contains(&tag) || constructed != (tag == 16) {
+            return false;
+        }
+        let contents = self.contents(tlv);
+        match tag {
+            3 => self.bit_string(tlv),
+            12 => std::str::from_utf8(contents).is_ok(),
+            28 => {
+                contents.len().is_multiple_of(4)
+                    && contents
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .all(|unit| char::from_u32(u32::from_be_bytes(*unit)).is_some())
+            }
+            30 => {
+                contents.len().is_multiple_of(2)
+                    && contents
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .all(|unit| char::from_u32(u32::from(u16::from_be_bytes(*unit))).is_some())
+            }
+            _ => true,
+        }
+    }
+
     fn tlv(&mut self, offset: usize, limit: usize) -> Option<Tlv> {
         let identifier = *self.bytes.get(offset)?;
         let mut cursor = offset + 1;
@@ -88,7 +180,11 @@ pub(crate) fn certificate(der: &[u8]) -> Option<Read> {
     let [tbs, algorithm, signature] = fields.as_slice() else {
         return None;
     };
-    if certificate.identifier != 0x30 || signature.identifier != 0x03 || !algorithm_identifier(&mut reader, algorithm) {
+    if certificate.identifier != 0x30
+        || signature.identifier != 0x03
+        || !reader.signature(signature)
+        || !algorithm_identifier(&mut reader, algorithm)
+    {
         return None;
     }
     if !tbs_certificate(&mut reader, tbs) {
@@ -129,13 +225,14 @@ fn tbs_certificate(reader: &mut Reader<'_>, tbs: &Tlv) -> bool {
     }
     let mut last = 0;
     for part in parts {
+        // The unique identifiers are IMPLICIT BIT STRINGs, so primitive.
         let rank = match part.identifier {
-            0x81 | 0xA1 => 1,
-            0x82 | 0xA2 => 2,
+            0x81 => 1,
+            0x82 => 2,
             0xA3 => 3,
             _ => return false,
         };
-        if rank <= last || (rank == 3 && !extensions(reader, part)) {
+        if rank <= last || (rank == 3 && !extensions(reader, part)) || (rank < 3 && !reader.bit_string(part)) {
             return false;
         }
         last = rank;
@@ -147,7 +244,11 @@ fn algorithm_identifier(reader: &mut Reader<'_>, algorithm: &Tlv) -> bool {
     algorithm.identifier == 0x30
         && reader
             .children(algorithm)
-            .is_some_and(|fields| fields.first().is_some_and(|oid| oid.identifier == 0x06) && fields.len() <= 2)
+            .is_some_and(|fields| match fields.as_slice() {
+                [oid] => reader.object_identifier(oid),
+                [oid, parameters] => reader.object_identifier(oid) && reader.any(parameters),
+                _ => false,
+            })
 }
 
 fn name(reader: &mut Reader<'_>, name: &Tlv) -> bool {
@@ -160,9 +261,10 @@ fn name(reader: &mut Reader<'_>, name: &Tlv) -> bool {
                 !attributes.is_empty()
                     && attributes.iter().all(|attribute| {
                         attribute.identifier == 0x30
-                            && reader
-                                .children(attribute)
-                                .is_some_and(|pair| pair.len() == 2 && pair[0].identifier == 0x06)
+                            && reader.children(attribute).is_some_and(|pair| match pair.as_slice() {
+                                [kind, value] => reader.object_identifier(kind) && reader.name_value(value),
+                                _ => false,
+                            })
                     })
             })
     })
@@ -176,7 +278,9 @@ fn validity_times(reader: &mut Reader<'_>, validity: &Tlv) -> bool {
 
 fn subject_public_key_info(reader: &mut Reader<'_>, spki: &Tlv) -> bool {
     match reader.children(spki).as_deref() {
-        Some([algorithm, key]) => key.identifier == 0x03 && algorithm_identifier(reader, algorithm),
+        Some([algorithm, key]) => {
+            key.identifier == 0x03 && reader.bit_string(key) && algorithm_identifier(reader, algorithm)
+        }
         _ => false,
     }
 }
@@ -194,9 +298,9 @@ fn extensions(reader: &mut Reader<'_>, wrapper: &Tlv) -> bool {
                 && entries.iter().all(|entry| {
                     entry.identifier == 0x30
                         && reader.children(entry).is_some_and(|fields| match fields.as_slice() {
-                            [oid, value] => oid.identifier == 0x06 && value.identifier == 0x04,
+                            [oid, value] => reader.object_identifier(oid) && value.identifier == 0x04,
                             [oid, critical, value] => {
-                                oid.identifier == 0x06 && critical.identifier == 0x01 && value.identifier == 0x04
+                                reader.object_identifier(oid) && critical.identifier == 0x01 && value.identifier == 0x04
                             }
                             _ => false,
                         })

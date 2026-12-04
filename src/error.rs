@@ -271,6 +271,22 @@ pub enum KeyLoad {
         /// The path on it.
         path: String,
     },
+    /// The disk could not say whether the key exists, so nothing is generated over it.
+    #[error("Unable to check existence for: {path} (disk [{disk}]).")]
+    Uncheckable {
+        /// The disk.
+        disk: String,
+        /// The path on it.
+        path: String,
+    },
+    /// Generated key material would be written to a public disk, where anyone could fetch it.
+    #[error("Refusing to store generated key material on the public disk [{disk}] at [{path}].")]
+    PublicDisk {
+        /// The disk.
+        disk: String,
+        /// The path on it.
+        path: String,
+    },
     /// The generation lock could not be taken.
     #[error("Key generation for disk [{disk}] at [{path}] could not be locked.")]
     Unlockable {

@@ -58,8 +58,9 @@ impl Aes256Gcm {
 
     /// Opens a [`seal`](Self::seal)ed box.
     ///
-    /// Fails with [`CryptoError::DecryptionFailed`] on a box under 28 bytes or one that does not
-    /// authenticate, and on a key that is not 32 bytes.
+    /// Fails with [`CryptoError::DecryptionFailed`] on a box under 28 bytes (whatever the key) or
+    /// one that does not authenticate, and with [`InvalidAeadParameter::KeyLength`] on a key that
+    /// is not 32 bytes, as in the PHP twin.
     pub fn open(&self, key: &[u8], sealed: &[u8], associated_data: &[u8]) -> Result<Vec<u8>> {
         if sealed.len() < Self::NONCE_BYTES + Self::TAG_BYTES {
             return Err(CryptoError::DecryptionFailed);

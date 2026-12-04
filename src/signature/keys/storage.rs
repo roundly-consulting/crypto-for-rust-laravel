@@ -36,8 +36,15 @@ where
     F: FnOnce() -> Result<Zeroizing<Vec<u8>>>,
 {
     let storage = disk(disk_name)?;
-    if storage.exists(path).await.unwrap_or(false) {
+    if exists(&storage, disk_name, path).await? {
         return read(disk_name, path).await;
+    }
+    if is_public(disk_name) {
+        return Err(KeyLoad::PublicDisk {
+            disk: disk_name.to_owned(),
+            path: path.to_owned(),
+        }
+        .into());
     }
     let lock = lock(disk_name, path).await?;
     let result = generate_unless_present(&storage, disk_name, path, generate).await;
@@ -54,7 +61,7 @@ async fn generate_unless_present<F>(
 where
     F: FnOnce() -> Result<Zeroizing<Vec<u8>>>,
 {
-    if !storage.exists(path).await.unwrap_or(false) {
+    if !exists(storage, disk_name, path).await? {
         let contents = generate()?;
         storage
             .put(path, contents.to_vec())
@@ -65,6 +72,38 @@ where
             })?;
     }
     read(disk_name, path).await
+}
+
+/// Whether `path` exists. A disk that can't tell is an error, never "missing": treating it as
+/// missing would generate a key over the live one (PHP lets `UnableToCheckExistence` through).
+async fn exists(storage: &laravel::storage::Disk, disk_name: &str, path: &str) -> Result<bool> {
+    storage.exists(path).await.map_err(|_| {
+        KeyLoad::Uncheckable {
+            disk: disk_name.to_owned(),
+            path: path.to_owned(),
+        }
+        .into()
+    })
+}
+
+/// Whether `disk_name` serves its files to anyone: a public local disk (also as a read-through
+/// disk's primary). PHP forces a generated key's visibility to private; Laravel Rust has no
+/// visibility to set, and a public mount serves even an owner-only file, so such a disk is
+/// refused instead.
+fn is_public(disk_name: &str) -> bool {
+    use laravel::config::filesystems::DiskConfig;
+
+    let config = laravel::config();
+    let mut name = disk_name;
+    // A read-through chain can't loop forever: there are only so many disks.
+    for _ in 0..=config.filesystems.disks.len() {
+        match config.filesystems.disks.get(name) {
+            Some(DiskConfig::Local(local)) => return local.public,
+            Some(DiskConfig::ReadThrough(read_through)) => name = &read_through.primary,
+            _ => return false,
+        }
+    }
+    false
 }
 
 /// An exclusive OS file lock in the system temp directory, keyed by disk and path. Released on

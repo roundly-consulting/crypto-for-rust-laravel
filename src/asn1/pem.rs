@@ -22,10 +22,14 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 /// RFC 1421 headers, as encrypted keys do) is skipped.
 pub(crate) fn blocks(input: &[u8]) -> Vec<Block> {
     let text = String::from_utf8_lossy(input);
+    // A UTF-8 byte-order mark before the first line, as Windows editors save it.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     let mut blocks = Vec::new();
     let mut lines = text.split('\n').map(|line| line.trim_end_matches('\r'));
     while let Some(line) = lines.next() {
+        // OpenSSL drops trailing whitespace from the BEGIN line, as from the END line.
         let Some(label) = line
+            .trim_end_matches([' ', '\t', '\r'])
             .strip_prefix("-----BEGIN ")
             .and_then(|rest| rest.strip_suffix("-----"))
         else {

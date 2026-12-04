@@ -74,6 +74,15 @@ fn children(element: &DerElement) -> Option<&[DerElement]> {
     element.children().ok()
 }
 
+/// The fields of a universal SEQUENCE; any other container (a context, application or private
+/// tag, a SET) is not a key structure OpenSSL reads.
+fn sequence(element: &DerElement) -> Option<&[DerElement]> {
+    if !element.is(TagClass::Universal, 16) {
+        return None;
+    }
+    children(element)
+}
+
 /// A positive INTEGER's magnitude, minimal (no leading zero byte; zero is `[0]`).
 fn positive(element: &DerElement) -> Option<Vec<u8>> {
     element.integer().ok()?;
@@ -113,10 +122,10 @@ pub(crate) fn spki(der: &[u8]) -> Option<Public> {
 }
 
 pub(crate) fn spki_element(element: &DerElement) -> Option<Public> {
-    let [algorithm, key] = children(element)? else {
+    let [algorithm, key] = sequence(element)? else {
         return None;
     };
-    let fields = children(algorithm)?;
+    let fields = sequence(algorithm)?;
     let oid = fields.first()?.oid().ok()?;
     let key = bit_string(key)?;
     match oid.as_str() {
@@ -179,6 +188,8 @@ pub(crate) fn public_from_pem(input: &[u8]) -> Option<Public> {
 
 /// The `SubjectPublicKeyInfo` of a DER certificate.
 pub(crate) fn certificate_spki(der: &[u8]) -> Option<DerElement> {
+    // A certificate OpenSSL can't decode yields no key in PHP either.
+    crate::x509::read::certificate(der)?;
     let certificate = DerDecoder.decode_first(der).ok()?.element;
     let tbs = children(&certificate)?.first()?;
     let fields = children(tbs)?;
@@ -203,14 +214,18 @@ pub(crate) fn private_from_pem(input: &[u8]) -> Option<Private> {
 
 fn pkcs8(der: &[u8]) -> Option<Private> {
     let element = decode(der)?;
-    let fields = children(&element)?;
+    let fields = sequence(&element)?;
     let (version, algorithm, key) = (fields.first()?, fields.get(1)?, fields.get(2)?);
     if !matches!(version.integer().ok()?, crate::asn1::DerInteger::Small(0 | 1)) {
         return None;
     }
-    let parameters = children(algorithm)?;
+    let parameters = sequence(algorithm)?;
     let key = key.octet_string().ok()?;
     match parameters.first()?.oid().ok()?.as_str() {
+        // As in an SPKI: the parameters are NULL or absent.
+        RSA_ENCRYPTION if parameters.get(1).is_some_and(|parameters| !parameters.is_null()) || parameters.len() > 2 => {
+            None
+        }
         RSA_ENCRYPTION => rsa_private(key),
         EC_PUBLIC_KEY => match curve_of(parameters.get(1)?)? {
             Ok(curve) => sec1(key, Some(curve)),
@@ -223,7 +238,7 @@ fn pkcs8(der: &[u8]) -> Option<Private> {
 
 fn rsa_private(der: &[u8]) -> Option<Private> {
     let element = decode(der)?;
-    let fields = children(&element)?;
+    let fields = sequence(&element)?;
     if fields.len() < 9 {
         return None;
     }
@@ -237,7 +252,7 @@ fn rsa_private(der: &[u8]) -> Option<Private> {
 /// SEC1 `ECPrivateKey`; `outer` is the curve a PKCS#8 wrapper named.
 fn sec1(der: &[u8], outer: Option<EcCurve>) -> Option<Private> {
     let element = decode(der)?;
-    let fields = children(&element)?;
+    let fields = sequence(&element)?;
     if !matches!(fields.first()?.integer().ok()?, crate::asn1::DerInteger::Small(1)) {
         return None;
     }

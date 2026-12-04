@@ -21,3 +21,16 @@ All notable changes to `crypto-for-rust-laravel` are documented in this file. Th
 - HOTP, TOTP and `otpauth://` provisioning URIs.
 - `crypto()` and `CryptoManager`, `CryptoServiceProvider`, and a `testing` feature with fixed keys,
   OTP helpers, minted certificate chains and assertions.
+
+### Fixed
+
+- `from_storage_or_generate` no longer generates over a key the disk can't check
+  (`KeyLoad::Uncheckable`), and refuses a public disk (`KeyLoad::PublicDisk`).
+- The CBOR decoder checks duplicate map keys in linear time and reserves no more than it can fill.
+- An infinite claim value reports the 64-bit range, as in PHP.
+- PEM blocks accept a byte-order mark and trailing whitespace, as OpenSSL does.
+- Floats on a shortest-digit tie print as PHP's `json_encode` prints them.
+- Two-digit `UTCTime` years below 68 are 20xx, as PHP reads certificate dates.
+- Certificates and keys OpenSSL refuses (malformed OIDs, BIT STRINGs, name values, non-SEQUENCE
+  key containers, RSA PKCS#8 parameters other than NULL) are refused.
+- JSON parse errors carry PHP's error kind (control character, UTF-16, state mismatch).

@@ -140,8 +140,9 @@ fn to_utf8(value: &DerElement) -> Option<String> {
     }
 }
 
-/// A validity time: `UTCTime` `YYMMDDHHMMSSZ` (years 50–99 are 19xx) or `GeneralizedTime`
-/// `YYYYMMDDHHMMSSZ`, as RFC 5280 §4.1.2.5 requires them.
+/// A validity time: `UTCTime` `YYMMDDHHMMSSZ` or `GeneralizedTime` `YYYYMMDDHHMMSSZ`. Two-digit
+/// years below 68 are 20xx, as PHP's `openssl_x509_parse()` reads `validFrom_time_t` /
+/// `validTo_time_t` (the PHP twin's dates), not RFC 5280's pivot of 50.
 pub(crate) fn time(element: &DerElement) -> Option<Timestamp> {
     if element.class != TagClass::Universal || element.constructed {
         return None;
@@ -154,7 +155,7 @@ pub(crate) fn time(element: &DerElement) -> Option<Timestamp> {
     let (year, rest) = match (element.tag, digits.len()) {
         (23, 12) => {
             let year: i64 = digits[..2].parse().ok()?;
-            (if year < 50 { 2000 + year } else { 1900 + year }, &digits[2..])
+            (if year < 68 { 2000 + year } else { 1900 + year }, &digits[2..])
         }
         (24, 14) => (digits[..4].parse().ok()?, &digits[4..]),
         _ => return None,

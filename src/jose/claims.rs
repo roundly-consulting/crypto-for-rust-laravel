@@ -49,7 +49,8 @@ impl Claims {
     pub fn int(&self, name: &str) -> Result<i64> {
         match self.require(name)? {
             Json::Int(value) => Ok(*value),
-            Json::Float(value) if value.fract() == 0.0 => {
+            // PHP's `floor(INF) === INF` passes as whole, so ±INF reaches the range check.
+            Json::Float(value) if value.fract() == 0.0 || value.is_infinite() => {
                 // [-2^63, 2^63) is exactly what an i64 holds.
                 const FLOOR: f64 = -9_223_372_036_854_775_808.0;
                 if *value < FLOOR || *value >= -FLOOR {

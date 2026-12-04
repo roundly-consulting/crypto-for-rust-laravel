@@ -3,7 +3,7 @@
 mod certificate;
 mod chain;
 mod names;
-mod read;
+pub(crate) mod read;
 mod verify;
 
 pub use certificate::{Certificate, DistinguishedName, Extension};

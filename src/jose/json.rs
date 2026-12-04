@@ -44,6 +44,7 @@ pub(crate) enum JsonError {
     ControlCharacter,
     Utf8,
     Utf16,
+    StateMismatch,
 }
 
 impl JsonError {
@@ -54,6 +55,7 @@ impl JsonError {
             Self::ControlCharacter => "Control character error, possibly incorrectly encoded",
             Self::Utf8 => "Malformed UTF-8 characters, possibly incorrectly encoded",
             Self::Utf16 => "Single unpaired UTF-16 surrogate in unicode escape",
+            Self::StateMismatch => "State mismatch (invalid or malformed JSON)",
         }
     }
 }
@@ -372,6 +374,7 @@ pub(crate) fn php_float(value: f64) -> Option<String> {
     let (mantissa, exponent) = scientific.split_once('e')?;
     let exponent: i32 = exponent.parse().ok()?;
     let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+    let digits = tie_to_even(value.abs(), digits, exponent);
     let decimal_point = exponent + 1;
     let mut out = String::from(sign);
     if !(-3..=17).contains(&decimal_point) {
@@ -400,6 +403,53 @@ pub(crate) fn php_float(value: f64) -> Option<String> {
     Some(out)
 }
 
+/// PHP's shortest digits (`zend_gcvt`, mode 0) settle a tie between two equally close
+/// candidates on the even one, where Rust's shortest formatter rounds up: `…531.125` prints as
+/// `…531.12` in PHP and `…531.13` in Rust. When the exact value sits halfway between the two,
+/// the even candidate is taken, provided it reads back as the same float.
+fn tie_to_even(value: f64, digits: String, exponent: i32) -> String {
+    // 800 fraction digits hold every double's exact expansion (at most 767 significant digits).
+    let exact = format!("{value:.800e}");
+    let Some((mantissa, exact_exponent)) = exact.split_once('e') else {
+        return digits;
+    };
+    if exact_exponent.parse::<i32>().ok() != Some(exponent) {
+        return digits;
+    }
+    let exact: Vec<u8> = mantissa.bytes().filter(u8::is_ascii_digit).collect();
+    let length = digits.len();
+    let (Some(kept), Some(rest)) = (exact.get(..length), exact.get(length..)) else {
+        return digits;
+    };
+    let halfway = rest.first() == Some(&b'5') && rest.iter().skip(1).all(|digit| *digit == b'0');
+    let Some(&last) = kept.last() else {
+        return digits;
+    };
+    if !halfway {
+        return digits;
+    }
+    let mut even = kept.to_vec();
+    if (last - b'0') % 2 == 1 {
+        if last == b'9' {
+            return digits;
+        }
+        if let Some(digit) = even.last_mut() {
+            *digit += 1;
+        }
+    }
+    let Ok(even) = String::from_utf8(even) else {
+        return digits;
+    };
+    let (first, fraction) = even.split_at(1);
+    let candidate = if fraction.is_empty() {
+        format!("{first}e{exponent}")
+    } else {
+        format!("{first}.{fraction}e{exponent}")
+    };
+    let reads_back = candidate.parse::<f64>().ok() == Some(value);
+    if reads_back { even } else { digits }
+}
+
 /// Parses `bytes` with PHP's rules; `max_depth` is `json_decode`'s `$depth` (containers may
 /// nest `max_depth − 1` deep).
 pub(crate) fn parse(bytes: &[u8], max_depth: usize) -> Result<Json, JsonError> {
@@ -413,7 +463,7 @@ pub(crate) fn parse(bytes: &[u8], max_depth: usize) -> Result<Json, JsonError> {
     let value = parser.value()?;
     parser.whitespace();
     if parser.offset != bytes.len() {
-        return Err(JsonError::Syntax);
+        return Err(parser.stray());
     }
     Ok(value)
 }
@@ -460,10 +510,23 @@ impl Parser<'_> {
         }
     }
 
-    /// The error for an unexpected byte: a malformed UTF-8 sequence is PHP's UTF-8 error.
+    /// The error for an unexpected token. PHP's parser reads its lookahead token through the
+    /// scanner first, so a scanner error there wins over the grammar's: a malformed UTF-8
+    /// sequence, a control character, or a string token that does not scan.
     fn stray(&self) -> JsonError {
-        match self.bytes.get(self.offset..) {
-            Some(rest) if rest.first().is_some_and(|byte| *byte >= 0x80) && utf8_len(rest).is_none() => JsonError::Utf8,
+        let rest = self.bytes.get(self.offset..).unwrap_or_default();
+        match rest.first() {
+            Some(byte) if *byte >= 0x80 && utf8_len(rest).is_none() => JsonError::Utf8,
+            Some(0x00..=0x1F) => JsonError::ControlCharacter,
+            Some(b'"') => {
+                let mut lookahead = Parser {
+                    bytes: self.bytes,
+                    offset: self.offset,
+                    depth: self.depth,
+                    max_depth: self.max_depth,
+                };
+                lookahead.string().err().unwrap_or(JsonError::Syntax)
+            }
             _ => JsonError::Syntax,
         }
     }
@@ -490,10 +553,15 @@ impl Parser<'_> {
         self.enter()?;
         let mut object = JsonObject::new();
         self.whitespace();
-        if self.peek() == Some(b'}') {
-            self.offset += 1;
-            self.depth -= 1;
-            return Ok(Json::Object(object));
+        match self.peek() {
+            Some(b'}') => {
+                self.offset += 1;
+                self.depth -= 1;
+                return Ok(Json::Object(object));
+            }
+            // PHP's parser: an object closed by `]` is a state mismatch, not a syntax error.
+            Some(b']') => return Err(JsonError::StateMismatch),
+            _ => {}
         }
         loop {
             self.whitespace();
@@ -512,6 +580,7 @@ impl Parser<'_> {
                     self.depth -= 1;
                     return Ok(Json::Object(object));
                 }
+                Some(b']') => return Err(JsonError::StateMismatch),
                 _ => return Err(self.stray()),
             }
         }
@@ -522,10 +591,14 @@ impl Parser<'_> {
         self.enter()?;
         let mut items = Vec::new();
         self.whitespace();
-        if self.peek() == Some(b']') {
-            self.offset += 1;
-            self.depth -= 1;
-            return Ok(Json::Array(items));
+        match self.peek() {
+            Some(b']') => {
+                self.offset += 1;
+                self.depth -= 1;
+                return Ok(Json::Array(items));
+            }
+            Some(b'}') => return Err(JsonError::StateMismatch),
+            _ => {}
         }
         loop {
             items.push(self.value()?);
@@ -537,6 +610,7 @@ impl Parser<'_> {
                     self.depth -= 1;
                     return Ok(Json::Array(items));
                 }
+                Some(b'}') => return Err(JsonError::StateMismatch),
                 _ => return Err(self.stray()),
             }
         }
@@ -592,7 +666,8 @@ impl Parser<'_> {
         self.offset += 1;
         let mut out = String::new();
         loop {
-            let byte = self.peek().ok_or(JsonError::Syntax)?;
+            // PHP's scanner meets the input's terminating NUL: a control character in a string.
+            let byte = self.peek().ok_or(JsonError::ControlCharacter)?;
             match byte {
                 b'"' => {
                     self.offset += 1;
@@ -649,7 +724,8 @@ impl Parser<'_> {
                     return Err(JsonError::Utf16);
                 }
                 self.offset += 2;
-                let low = self.hex4()?;
+                // Anything but a complete low surrogate leaves the high one unpaired.
+                let low = self.hex4().map_err(|_| JsonError::Utf16)?;
                 if !(0xDC00..=0xDFFF).contains(&low) {
                     return Err(JsonError::Utf16);
                 }
