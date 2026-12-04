@@ -26,6 +26,7 @@ pub(crate) fn sequence(content: &[u8]) -> Vec<u8> {
 }
 
 /// A SET of `content`.
+#[cfg(feature = "testing")]
 pub(crate) fn set(content: &[u8]) -> Vec<u8> {
     tlv(0x31, content)
 }
