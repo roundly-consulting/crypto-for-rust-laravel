@@ -1,0 +1,13 @@
+# Test vectors, not credentials: the PHP twin's generated contract goldens (throwaway keys, test tokens and
+# OTP secrets from crypto-for-laravel's ContractFixtures), its committed test keys, and the public
+# Wycheproof corpus. Everything else in the repo is still scanned with the default rules.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Crypto test vectors"
+paths = [
+  '''^tests/goldens/contract/[a-z0-9-]+\.json$''',
+  '''^tests/fixtures/keys/[a-z0-9-]+\.pem$''',
+  '''^tests/fixtures/wycheproof/[a-z0-9_]+\.json$''',
+]

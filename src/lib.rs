@@ -1,39 +1,47 @@
-//! Package Template for Laravel Rust.
+//! Crypto for Laravel Rust: strict, PHP-compatible building blocks.
 //!
-//! The public API comes in three layers that run the same code:
+//! Codecs, a CSPRNG, hashing and HMAC, HKDF, AES-256-GCM, RSA/EC/Ed25519/HMAC keys, JWS and JWK,
+//! X.509 certificates and chains, DER, CBOR/COSE and WebAuthn authenticator data, and HOTP/TOTP.
+//! Every wire format is byte-identical to the PHP twin `crypto-for-laravel`: a token, key,
+//! ciphertext or digest made in one language reads in the other.
 //!
-//! - [`package_template()`]: the facade stand-in, resolving the [`PackageTemplateApi`] contract
-//!   from the container (a test can swap in [`PackageTemplateFake`]);
-//! - [`PackageTemplateManager`]: the contract's implementation, for dependency injection;
-//! - [`actions`]: the use cases themselves.
+//! The API comes in two layers that run the same code:
 //!
-//! Register [`PackageTemplateServiceProvider`] in your application:
+//! - [`crypto()`] and [`CryptoManager`]: the whole toolbox behind one name;
+//! - the types themselves ([`jose::Jws`], [`signature::keys::RsaKey`], [`x509::Certificate`], …).
+//!
+//! Everything is pure computation that reads no config and holds no secret; the only I/O is the
+//! key loaders' `laravel::storage` reads. Register [`CryptoServiceProvider`] to resolve the
+//! manager from the container:
 //!
 //! ```ignore
 //! Application::configure().with_providers(|providers| {
-//!     providers.add(package_template_for_rust_laravel::PackageTemplateServiceProvider);
+//!     providers.add(crypto_for_rust_laravel::CryptoServiceProvider);
 //! });
 //! ```
 
-use laravel::container::Inject;
-
-pub mod actions;
-mod config;
-mod contract;
-mod fake;
+pub mod aead;
+pub mod asn1;
+mod clock;
+pub mod codec;
+pub mod cose;
+pub mod error;
+pub mod hash;
+pub mod jose;
 mod manager;
+pub mod otp;
 mod provider;
+pub mod random;
+pub mod signature;
+#[cfg(feature = "testing")]
+pub mod testing;
+pub mod x509;
 
-pub use config::PackageTemplateConfig;
-pub use contract::PackageTemplateApi;
-pub use fake::PackageTemplateFake;
-pub use manager::PackageTemplateManager;
-pub use provider::PackageTemplateServiceProvider;
+pub use error::{CryptoError, Result};
+pub use manager::CryptoManager;
+pub use provider::CryptoServiceProvider;
 
-/// The translation namespace: `package-template::messages.greeting`.
-pub const NAMESPACE: &str = "package-template";
-
-/// The package's API, as registered in the container: the manager, or a fake in tests.
-pub async fn package_template() -> laravel::Result<Inject<dyn PackageTemplateApi>> {
-    laravel::resolve::<dyn PackageTemplateApi>().await
+/// The toolbox: `crypto().jws().verify(…)`.
+pub fn crypto() -> CryptoManager {
+    CryptoManager
 }

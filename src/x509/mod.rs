@@ -1,0 +1,10 @@
+//! X.509 certificates and leaf → root chains: facts only, never a trust ruling.
+
+mod certificate;
+mod chain;
+mod names;
+mod read;
+mod verify;
+
+pub use certificate::{Certificate, DistinguishedName, Extension};
+pub use chain::{Certificates, Chain, Chains};
