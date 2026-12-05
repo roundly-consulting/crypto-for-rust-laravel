@@ -25,7 +25,8 @@ pub struct FlattenedJws {
 }
 
 impl Jws {
-    /// The longest compact token `verify` reads.
+    /// The longest compact token `verify` reads; [`verify_with_max_bytes`](Self::verify_with_max_bytes)
+    /// takes a caller's own cap.
     pub const MAX_ENCODED_BYTES: usize = 8192;
 
     /// Signs `payload` into a compact JWS. The header is `{"typ":"JWT", …header, "alg": …}`:
@@ -56,16 +57,32 @@ impl Jws {
     /// Verifies a compact JWS and returns its claims.
     ///
     /// The checks run in the PHP twin's order: the verifier's algorithm must be `expected`; the
-    /// token at most 8192 bytes, of three segments; the header a JSON object without `crit` whose
+    /// token at most 8192 bytes ([`verify_with_max_bytes`](Self::verify_with_max_bytes) takes another
+    /// cap), of three segments; the header a JSON object without `crit` whose
     /// `alg` is exactly `expected` (before the signature is touched); the payload a JSON object;
     /// then the signature.
     ///
     /// Fails with the matching [`CryptoError`] at the first check that does not hold.
     pub fn verify(&self, compact: &str, verifier: &dyn Verifier, expected: Algorithm) -> Result<Claims> {
+        self.verify_with_max_bytes(compact, verifier, expected, Self::MAX_ENCODED_BYTES)
+    }
+
+    /// [`verify`](Self::verify) with the caller's cap on the token's length instead of 8192 bytes
+    /// (the PHP twin's `maxEncodedBytes`), for a signed document larger than a bearer token: an App
+    /// Store notification carries three certificates and two nested tokens.
+    ///
+    /// Fails as [`verify`](Self::verify) does, with [`MalformedToken::TooLong`] past `max_bytes`.
+    pub fn verify_with_max_bytes(
+        &self,
+        compact: &str,
+        verifier: &dyn Verifier,
+        expected: Algorithm,
+        max_bytes: usize,
+    ) -> Result<Claims> {
         if verifier.algorithm() != expected {
             return Err(AlgorithmMismatch::KeyForAlgorithm(expected).into());
         }
-        if compact.len() > Self::MAX_ENCODED_BYTES {
+        if compact.len() > max_bytes {
             return Err(MalformedToken::TooLong.into());
         }
         let parts: Vec<&str> = compact.split('.').collect();

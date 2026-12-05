@@ -15,6 +15,8 @@ All notable changes to `crypto-for-rust-laravel` are documented in this file. Th
 - HS/RS/ES/EdDSA signers and verifiers, the ECDSA DER ⇄ raw codec, and a verifier for any public key.
 - JWS (compact and flattened) with a pinned algorithm, PHP-compatible claims and JSON, and JWKs
   with RFC 7638 thumbprints.
+- `Jws::verify_with_max_bytes`: `verify` with the caller's cap on the token length, for signed
+  documents past 8 KiB (the PHP twin's `maxEncodedBytes`).
 - X.509 certificates and chains: parsing, distinguished names, extensions, fingerprints,
   validity, and issuer signature checks.
 - DER and CBOR decoders, COSE keys and WebAuthn authenticator data.

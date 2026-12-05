@@ -242,3 +242,35 @@ fn rust_tokens_round_trip() {
     let token = Jws.sign(&JsonObject::new(), &payload, &hs).expect("signs");
     assert!(Jws.verify(&token, &hs, Algorithm::HS512).is_ok());
 }
+
+/// The cap is the caller's (the PHP twin's `maxEncodedBytes`): a document past 8 KiB, such as an
+/// App Store notification, verifies under a larger cap, and a caller may tighten it.
+#[test]
+fn the_size_cap_is_the_callers() {
+    let keys = keys();
+    let hs = Hs::new(&keys.hmac, Algorithm::HS256).expect("valid");
+    let blob = "x".repeat(Jws::MAX_ENCODED_BYTES);
+    let token = Jws
+        .sign(&JsonObject::new(), &serde_json::json!({"blob": blob}), &hs)
+        .expect("signs");
+    assert!(token.len() > Jws::MAX_ENCODED_BYTES);
+    assert_error(
+        Jws.verify(&token, &hs, Algorithm::HS256),
+        "The token exceeds the maximum permitted length.",
+    );
+    let claims = Jws
+        .verify_with_max_bytes(&token, &hs, Algorithm::HS256, 65_536)
+        .expect("verifies under the larger cap");
+    assert_eq!(claims.string("blob").expect("a string"), blob);
+    let small = Jws
+        .sign(&JsonObject::new(), &serde_json::json!({"sub": "x"}), &hs)
+        .expect("signs");
+    assert_error(
+        Jws.verify_with_max_bytes(&small, &hs, Algorithm::HS256, small.len() - 1),
+        "The token exceeds the maximum permitted length.",
+    );
+    assert!(
+        Jws.verify_with_max_bytes(&small, &hs, Algorithm::HS256, small.len())
+            .is_ok()
+    );
+}

@@ -323,7 +323,7 @@ pub enum AlgorithmMismatch {
 /// Why a compact JWS is malformed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum MalformedToken {
-    /// Over 8192 bytes.
+    /// Over the length cap (8192 bytes by default).
     #[error("The token exceeds the maximum permitted length.")]
     TooLong,
     /// Not three segments.
