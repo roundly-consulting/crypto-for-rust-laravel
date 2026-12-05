@@ -215,7 +215,7 @@ mod tests {
     fn no_well_defined_expiry_reads_as_the_last_instant() {
         assert_eq!(generalized("99991231235959Z"), Some(Timestamp::MAX));
         assert_eq!(
-            generalized("20500101000000Z").map(|at| at.as_second()),
+            generalized("20500101000000Z").map(Timestamp::as_second),
             Some(2_524_608_000)
         );
         assert_eq!(generalized("99991340000000Z"), None);
