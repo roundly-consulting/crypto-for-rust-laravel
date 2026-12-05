@@ -26,6 +26,8 @@ All notable changes to `crypto-for-rust-laravel` are documented in this file. Th
 
 ### Fixed
 
+- A validity time of `99991231235959Z` (RFC 5280's "no well-defined expiry") reads as
+  `Timestamp::MAX` instead of failing the certificate parse.
 - `from_storage_or_generate` no longer generates over a key the disk can't check
   (`KeyLoad::Uncheckable`), and refuses a public disk (`KeyLoad::PublicDisk`).
 - The CBOR decoder checks duplicate map keys in linear time and reserves no more than it can fill.

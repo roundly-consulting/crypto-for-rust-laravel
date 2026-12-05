@@ -172,7 +172,11 @@ pub(crate) fn time(element: &DerElement) -> Option<Timestamp> {
         return None;
     }
     let seconds = days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second;
-    Timestamp::from_second(seconds).ok()
+    // RFC 5280's "no well-defined expiry" (`99991231235959Z`) lies past the last instant jiff
+    // holds: it reads as that instant, as PHP's openssl reads it as a date in year 9999.
+    Timestamp::from_second(seconds)
+        .ok()
+        .or_else(|| (seconds > Timestamp::MAX.as_second()).then_some(Timestamp::MAX))
 }
 
 fn days_in_month(year: i64, month: i64) -> i64 {
@@ -192,4 +196,28 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let day_of_year = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
     let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
     era * 146_097 + day_of_era - 719_468
+}
+
+#[cfg(test)]
+mod tests {
+    use laravel::time::Timestamp;
+
+    use super::time;
+    use crate::asn1::DerDecoder;
+
+    fn generalized(text: &str) -> Option<Timestamp> {
+        let mut der = vec![0x18, u8::try_from(text.len()).unwrap_or(0)];
+        der.extend_from_slice(text.as_bytes());
+        time(&DerDecoder.decode(&der).ok()?)
+    }
+
+    #[test]
+    fn no_well_defined_expiry_reads_as_the_last_instant() {
+        assert_eq!(generalized("99991231235959Z"), Some(Timestamp::MAX));
+        assert_eq!(
+            generalized("20500101000000Z").map(|at| at.as_second()),
+            Some(2_524_608_000)
+        );
+        assert_eq!(generalized("99991340000000Z"), None);
+    }
 }
