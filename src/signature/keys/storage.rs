@@ -7,6 +7,15 @@ use zeroize::Zeroizing;
 use crate::error::{KeyLoad, Result};
 
 fn disk(disk: &str) -> Result<laravel::storage::Disk> {
+    // Outside a running application there are no disks, and `laravel::storage` would panic.
+    if !package_toolkit_for_rust_laravel::app::is_running() {
+        return Err(
+            KeyLoad::from(package_toolkit_for_rust_laravel::app::NoApplication::new(format!(
+                "the storage disk [{disk}]"
+            )))
+            .into(),
+        );
+    }
     laravel::storage::disk(disk).map_err(|_| KeyLoad::UnknownDisk(disk.to_owned()).into())
 }
 

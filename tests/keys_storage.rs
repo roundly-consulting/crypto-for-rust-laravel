@@ -289,3 +289,18 @@ fn ed25519_config_values_are_not_trimmed() {
         "Config key [k] holds no key material (missing, blank, or not a string)."
     );
 }
+
+/// Outside a running application there is no disk: the read fails instead of panicking.
+#[tokio::test]
+async fn keys_from_storage_outside_an_application_fail() {
+    let error = message(crypto().keys().rsa().public_from_storage("local", "rsa.pub").await);
+    assert!(error.contains("needs a running Laravel Rust application"), "{error}");
+    let error = message(
+        crypto()
+            .keys()
+            .hmac()
+            .from_storage_or_generate("local", "hmac.key", 32)
+            .await,
+    );
+    assert!(error.contains("the storage disk [local]"), "{error}");
+}

@@ -39,6 +39,8 @@ pub mod x509;
 
 pub use error::{CryptoError, Result};
 pub use manager::CryptoManager;
+/// The redacting string the `*_from_config` key loaders take.
+pub use package_toolkit_for_rust_laravel::config::Secret;
 pub use provider::CryptoServiceProvider;
 
 /// The toolbox: `crypto().jws().verify(…)`.

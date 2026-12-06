@@ -23,9 +23,12 @@ All notable changes to `crypto-for-rust-laravel` are documented in this file. Th
 - HOTP, TOTP and `otpauth://` provisioning URIs.
 - `crypto()` and `CryptoManager`, `CryptoServiceProvider`, and a `testing` feature with fixed keys,
   OTP helpers, minted certificate chains and assertions.
+- `Secret` is re-exported for the `*_from_config` key loaders.
 
 ### Fixed
 
+- Storage key loaders return `KeyLoad::NoApplication` outside a running application instead of
+  panicking.
 - A validity time of `99991231235959Z` (RFC 5280's "no well-defined expiry") reads as
   `Timestamp::MAX` instead of failing the certificate parse.
 - `from_storage_or_generate` no longer generates over a key the disk can't check

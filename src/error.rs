@@ -298,6 +298,10 @@ pub enum KeyLoad {
     /// A config value that holds no key material.
     #[error("Config key [{0}] holds no key material (missing, blank, or not a string).")]
     MissingConfig(String),
+    /// Key material on a storage disk was asked for outside a running application, where no disk
+    /// exists.
+    #[error(transparent)]
+    NoApplication(#[from] package_toolkit_for_rust_laravel::app::NoApplication),
     /// Key generation failed.
     #[error("Key generation failed.")]
     GenerationFailed,
