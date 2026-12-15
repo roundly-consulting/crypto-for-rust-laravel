@@ -70,8 +70,11 @@ impl Json {
 
     /// The value of a `Serialize` type, through `serde_json` (struct fields keep their order).
     ///
-    /// Returns `None` when it can't be represented (a non-string map key, nesting past 512).
+    /// Returns `None` when it can't be represented (a non-string map key, nesting past 512, a NaN
+    /// or infinite float, which `serde_json` would write as `null` and PHP's `json_encode`
+    /// refuses).
     pub fn from_serialize<T: Serialize + ?Sized>(value: &T) -> Option<Self> {
+        value.serialize(finite::Check).ok()?;
         let text = serde_json::to_string(value).ok()?;
         parse(text.as_bytes(), 513).ok()
     }
@@ -747,4 +750,184 @@ fn utf8_len(bytes: &[u8]) -> Option<usize> {
         _ => return None,
     };
     std::str::from_utf8(bytes.get(..length)?).ok().map(|_| length)
+}
+
+/// A serializer that writes nothing and fails on a NaN or infinite float, anywhere in a value.
+mod finite {
+    use std::fmt;
+
+    use serde::ser::{self, Serialize};
+
+    #[derive(Debug)]
+    pub(super) struct NonFinite;
+
+    impl fmt::Display for NonFinite {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a NaN or infinite float")
+        }
+    }
+
+    impl std::error::Error for NonFinite {}
+
+    impl ser::Error for NonFinite {
+        fn custom<T: fmt::Display>(_message: T) -> Self {
+            Self
+        }
+    }
+
+    pub(super) struct Check;
+
+    type Done = Result<(), NonFinite>;
+
+    macro_rules! accept {
+        ($($method:ident($type:ty)),* $(,)?) => {$(
+            fn $method(self, _value: $type) -> Done {
+                Ok(())
+            }
+        )*};
+    }
+
+    macro_rules! compound {
+        ($($trait:ident { $($method:ident($($key:ident),*)),* }),* $(,)?) => {$(
+            impl ser::$trait for Check {
+                type Ok = ();
+                type Error = NonFinite;
+
+                $(fn $method<T: ?Sized + Serialize>(&mut self, $($key: &'static str,)* value: &T) -> Done {
+                    value.serialize(Check)
+                })*
+
+                fn end(self) -> Done {
+                    Ok(())
+                }
+            }
+        )*};
+    }
+
+    compound! {
+        SerializeSeq { serialize_element() },
+        SerializeTuple { serialize_element() },
+        SerializeTupleStruct { serialize_field() },
+        SerializeTupleVariant { serialize_field() },
+        SerializeStruct { serialize_field(_key) },
+        SerializeStructVariant { serialize_field(_key) },
+    }
+
+    impl ser::SerializeMap for Check {
+        type Ok = ();
+        type Error = NonFinite;
+
+        fn serialize_key<T: ?Sized + Serialize>(&mut self, key: &T) -> Done {
+            key.serialize(Check)
+        }
+
+        fn serialize_value<T: ?Sized + Serialize>(&mut self, value: &T) -> Done {
+            value.serialize(Check)
+        }
+
+        fn end(self) -> Done {
+            Ok(())
+        }
+    }
+
+    impl ser::Serializer for Check {
+        type Ok = ();
+        type Error = NonFinite;
+        type SerializeSeq = Self;
+        type SerializeTuple = Self;
+        type SerializeTupleStruct = Self;
+        type SerializeTupleVariant = Self;
+        type SerializeMap = Self;
+        type SerializeStruct = Self;
+        type SerializeStructVariant = Self;
+
+        accept! {
+            serialize_bool(bool), serialize_i8(i8), serialize_i16(i16), serialize_i32(i32),
+            serialize_i64(i64), serialize_i128(i128), serialize_u8(u8), serialize_u16(u16),
+            serialize_u32(u32), serialize_u64(u64), serialize_u128(u128), serialize_char(char),
+            serialize_str(&str), serialize_bytes(&[u8]),
+        }
+
+        fn serialize_f32(self, value: f32) -> Done {
+            if value.is_finite() { Ok(()) } else { Err(NonFinite) }
+        }
+
+        fn serialize_f64(self, value: f64) -> Done {
+            if value.is_finite() { Ok(()) } else { Err(NonFinite) }
+        }
+
+        fn serialize_none(self) -> Done {
+            Ok(())
+        }
+
+        fn serialize_some<T: ?Sized + Serialize>(self, value: &T) -> Done {
+            value.serialize(Check)
+        }
+
+        fn serialize_unit(self) -> Done {
+            Ok(())
+        }
+
+        fn serialize_unit_struct(self, _name: &'static str) -> Done {
+            Ok(())
+        }
+
+        fn serialize_unit_variant(self, _name: &'static str, _index: u32, _variant: &'static str) -> Done {
+            Ok(())
+        }
+
+        fn serialize_newtype_struct<T: ?Sized + Serialize>(self, _name: &'static str, value: &T) -> Done {
+            value.serialize(Check)
+        }
+
+        fn serialize_newtype_variant<T: ?Sized + Serialize>(
+            self,
+            _name: &'static str,
+            _index: u32,
+            _variant: &'static str,
+            value: &T,
+        ) -> Done {
+            value.serialize(Check)
+        }
+
+        fn serialize_seq(self, _len: Option<usize>) -> Result<Self, NonFinite> {
+            Ok(Self)
+        }
+
+        fn serialize_tuple(self, _len: usize) -> Result<Self, NonFinite> {
+            Ok(Self)
+        }
+
+        fn serialize_tuple_struct(self, _name: &'static str, _len: usize) -> Result<Self, NonFinite> {
+            Ok(Self)
+        }
+
+        fn serialize_tuple_variant(
+            self,
+            _name: &'static str,
+            _index: u32,
+            _variant: &'static str,
+            _len: usize,
+        ) -> Result<Self, NonFinite> {
+            Ok(Self)
+        }
+
+        fn serialize_map(self, _len: Option<usize>) -> Result<Self, NonFinite> {
+            Ok(Self)
+        }
+
+        fn serialize_struct(self, _name: &'static str, _len: usize) -> Result<Self, NonFinite> {
+            Ok(Self)
+        }
+
+        fn serialize_struct_variant(
+            self,
+            _name: &'static str,
+            _index: u32,
+            _variant: &'static str,
+            _len: usize,
+        ) -> Result<Self, NonFinite> {
+            Ok(Self)
+        }
+    }
 }

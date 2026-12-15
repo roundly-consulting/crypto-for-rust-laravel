@@ -100,3 +100,41 @@ fn f3_a_private_key_without_its_public_point_has_its_own_error() {
         );
     }
 }
+
+#[derive(serde::Serialize)]
+struct Score {
+    name: &'static str,
+    score: f64,
+}
+
+#[test]
+fn f4_a_non_finite_float_is_unencodable_not_null() {
+    use crypto_for_rust_laravel::crypto;
+    use crypto_for_rust_laravel::error::MalformedToken;
+    use crypto_for_rust_laravel::signature::Algorithm;
+
+    let secret = crypto().keys().hmac().generate(32).expect("a secret");
+    let signer = crypto().hs(&secret, Algorithm::HS256).expect("a signer");
+    for score in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let payload = Score { name: "ada", score };
+        let token = crypto().jws().sign(&serde_json::json!({}), &payload, &signer);
+        assert!(
+            matches!(token, Err(CryptoError::MalformedToken(MalformedToken::Unencodable))),
+            "{score}: {token:?}"
+        );
+        let flattened = crypto().jws().flattened(&payload, b"body", &signer);
+        assert!(
+            matches!(flattened, Err(CryptoError::MalformedToken(MalformedToken::Unencodable))),
+            "{score}: {flattened:?}"
+        );
+    }
+    let fine = crypto().jws().sign(
+        &serde_json::json!({}),
+        &Score {
+            name: "ada",
+            score: 1.5,
+        },
+        &signer,
+    );
+    assert!(fine.is_ok());
+}

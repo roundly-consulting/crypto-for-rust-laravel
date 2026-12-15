@@ -50,3 +50,5 @@ All notable changes to `crypto-for-rust-laravel` are documented in this file. Th
 - An EC private key whose scalar lost its leading zeros (older OpenSSL) loads, padded back as OpenSSL
   does; a SEC1 key without its public point fails with `KeyLoad::MissingPublicPoint` instead of
   `Unreadable`.
+- Signing a payload or header with a NaN or infinite float fails with `MalformedToken::Unencodable`
+  instead of writing `null`, as PHP's `json_encode` refuses it.
