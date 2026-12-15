@@ -155,3 +155,26 @@ fn f5_an_rsa_exponent_ring_cant_verify_is_refused_at_load() {
     let largest = 8_589_934_591_u64.to_be_bytes(); // 2^33 - 1
     assert!(RsaKey::from_modulus_exponent(&modulus, &largest).is_ok());
 }
+
+#[test]
+fn f6_an_unsupported_signature_algorithm_is_told_apart_from_a_bad_signature() {
+    use crypto_for_rust_laravel::testing::TestCertificates;
+    use crypto_for_rust_laravel::x509::{Certificate, SignatureCheck};
+
+    let pem = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/x509/ecdsa-p256-sha512.pem"
+    ))
+    .expect("the fixture");
+    let certificate = Certificate::from_pem(&pem).expect("parses");
+    // `openssl verify` accepts it; `ring` has no ECDSA with SHA-512 on P-256.
+    assert!(!certificate.is_self_signed());
+    assert_eq!(certificate.signature_check(&certificate), SignatureCheck::Unsupported);
+
+    let chain = TestCertificates::self_signed().issue().expect("mints");
+    let other = chain.leaf();
+    assert_eq!(other.signature_check(other), SignatureCheck::Valid);
+    // The algorithm is supported, the key isn't the issuer's: a bad signature.
+    let intermediate = TestCertificates::self_signed().issue().expect("mints");
+    assert_eq!(other.signature_check(intermediate.leaf()), SignatureCheck::Invalid);
+}

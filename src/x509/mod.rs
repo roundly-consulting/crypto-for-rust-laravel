@@ -8,3 +8,4 @@ mod verify;
 
 pub use certificate::{Certificate, DistinguishedName, Extension};
 pub use chain::{Certificates, Chain, Chains};
+pub use verify::SignatureCheck;

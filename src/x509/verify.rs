@@ -8,6 +8,23 @@ use crate::signature::keys::EcCurve;
 use crate::signature::keys::der::{self as key_der, Public};
 use crate::x509::certificate::encode;
 
+/// What a signature check found. A `bool` check ([`Certificate::is_signed_by`]) reads only
+/// [`Valid`](Self::Valid) as `true`.
+///
+/// [`Certificate::is_signed_by`]: crate::x509::Certificate::is_signed_by
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignatureCheck {
+    /// The issuer's key made the signature.
+    Valid,
+    /// The signature is malformed, doesn't match the issuer's key, or the outer and inner
+    /// algorithms differ.
+    Invalid,
+    /// The algorithm can't be verified here, though OpenSSL (and so the PHP twin) may: ECDSA
+    /// with SHA-1, SHA-224 or SHA-512, ECDSA on P-521, RSA-PSS with SHA-1, or an algorithm this
+    /// crate doesn't know. `ring`, which checks every signature, has no such verifier.
+    Unsupported,
+}
+
 /// A certificate's signature and the algorithm it names.
 #[derive(Debug, Clone)]
 pub(crate) struct Signed {
@@ -19,6 +36,7 @@ pub(crate) struct Signed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Hash {
     Sha1,
+    Sha224,
     Sha256,
     Sha384,
     Sha512,
@@ -30,6 +48,8 @@ enum SignatureAlgorithm {
     Pss(Hash),
     Ecdsa(Hash),
     Ed25519,
+    /// A signature algorithm `ring` has no verifier for (Ed448, DSA, …).
+    Unverifiable,
 }
 
 impl Signed {
@@ -49,17 +69,21 @@ impl Signed {
 }
 
 /// Whether `issuer_spki`'s key made the signature over `tbs`.
-pub(crate) fn signed_by(tbs: &[u8], signed: &Signed, issuer_spki: &[u8]) -> bool {
-    let (Some(algorithm), Some(signature)) = (signed.algorithm, signed.signature.as_deref()) else {
-        return false;
+pub(crate) fn signed_by(tbs: &[u8], signed: &Signed, issuer_spki: &[u8]) -> SignatureCheck {
+    let Some(signature) = signed.signature.as_deref() else {
+        return SignatureCheck::Invalid;
     };
     if !signed.algorithms_match {
-        return false;
+        return SignatureCheck::Invalid;
     }
-    match (algorithm, key_der::spki(issuer_spki)) {
+    let Some(algorithm) = signed.algorithm else {
+        return SignatureCheck::Unsupported;
+    };
+    let verified = match (algorithm, key_der::spki(issuer_spki)) {
         (SignatureAlgorithm::Pkcs1(hash), Some(Public::Rsa { n, e })) => {
             let parameters: &ring_signature::RsaParameters = match hash {
                 Hash::Sha1 => &ring_signature::RSA_PKCS1_1024_8192_SHA1_FOR_LEGACY_USE_ONLY,
+                Hash::Sha224 => return SignatureCheck::Unsupported,
                 Hash::Sha256 => &ring_signature::RSA_PKCS1_1024_8192_SHA256_FOR_LEGACY_USE_ONLY,
                 Hash::Sha384 => &ring_signature::RSA_PKCS1_2048_8192_SHA384,
                 Hash::Sha512 => &ring_signature::RSA_PKCS1_1024_8192_SHA512_FOR_LEGACY_USE_ONLY,
@@ -73,7 +97,7 @@ pub(crate) fn signed_by(tbs: &[u8], signed: &Signed, issuer_spki: &[u8]) -> bool
                 Hash::Sha256 => &ring_signature::RSA_PSS_2048_8192_SHA256,
                 Hash::Sha384 => &ring_signature::RSA_PSS_2048_8192_SHA384,
                 Hash::Sha512 => &ring_signature::RSA_PSS_2048_8192_SHA512,
-                Hash::Sha1 => return false,
+                Hash::Sha1 | Hash::Sha224 => return SignatureCheck::Unsupported,
             };
             RsaPublicKeyComponents { n: &n, e: &e }
                 .verify(parameters, tbs, signature)
@@ -85,7 +109,7 @@ pub(crate) fn signed_by(tbs: &[u8], signed: &Signed, issuer_spki: &[u8]) -> bool
                 (EcCurve::P256, Hash::Sha384) => &ring_signature::ECDSA_P256_SHA384_ASN1,
                 (EcCurve::P384, Hash::Sha256) => &ring_signature::ECDSA_P384_SHA256_ASN1,
                 (EcCurve::P384, Hash::Sha384) => &ring_signature::ECDSA_P384_SHA384_ASN1,
-                _ => return false,
+                _ => return SignatureCheck::Unsupported,
             };
             UnparsedPublicKey::new(verification, key_der::uncompressed(&x, &y))
                 .verify(tbs, signature)
@@ -96,7 +120,13 @@ pub(crate) fn signed_by(tbs: &[u8], signed: &Signed, issuer_spki: &[u8]) -> bool
                 .verify(tbs, signature)
                 .is_ok()
         }
+        (SignatureAlgorithm::Unverifiable, _) => return SignatureCheck::Unsupported,
         _ => false,
+    };
+    if verified {
+        SignatureCheck::Valid
+    } else {
+        SignatureCheck::Invalid
     }
 }
 
@@ -114,7 +144,14 @@ fn algorithm(identifier: &DerElement) -> Option<SignatureAlgorithm> {
         "1.2.840.10045.4.3.2" if parameters.is_none() => SignatureAlgorithm::Ecdsa(Hash::Sha256),
         "1.2.840.10045.4.3.3" if parameters.is_none() => SignatureAlgorithm::Ecdsa(Hash::Sha384),
         "1.2.840.10045.4.3.4" if parameters.is_none() => SignatureAlgorithm::Ecdsa(Hash::Sha512),
+        "1.2.840.10045.4.1" if parameters.is_none() => SignatureAlgorithm::Ecdsa(Hash::Sha1),
+        "1.2.840.10045.4.3.1" if parameters.is_none() => SignatureAlgorithm::Ecdsa(Hash::Sha224),
+        "1.2.840.113549.1.1.14" if absent_or_null => SignatureAlgorithm::Pkcs1(Hash::Sha224),
         "1.3.101.112" if parameters.is_none() => SignatureAlgorithm::Ed25519,
+        // Known, but no verifier: Ed448, DSA with SHA-1/SHA-224/SHA-256.
+        "1.3.101.113" | "1.2.840.10040.4.3" | "2.16.840.1.101.3.4.3.1" | "2.16.840.1.101.3.4.3.2" => {
+            SignatureAlgorithm::Unverifiable
+        }
         _ => return None,
     })
 }
@@ -153,7 +190,7 @@ fn pss(parameters: &DerElement) -> Option<Hash> {
         Hash::Sha256 => 32,
         Hash::Sha384 => 48,
         Hash::Sha512 => 64,
-        Hash::Sha1 => return None,
+        Hash::Sha1 | Hash::Sha224 => return None,
     };
     (mask == Some(hash) && salt == length).then_some(hash)
 }

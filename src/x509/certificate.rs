@@ -9,6 +9,7 @@ use crate::error::{CryptoError, MalformedCertificate, Result};
 use crate::hash::{HashAlgorithm, constant_time_equals};
 use crate::signature::keys::der::{self as key_der, Public};
 use crate::signature::keys::{EcKey, PublicKey, RsaKey};
+use crate::x509::verify::SignatureCheck;
 use crate::x509::{names, read, verify};
 
 /// An RFC 5280 subject or issuer name: the attributes a caller reads. A repeated attribute takes
@@ -255,6 +256,14 @@ impl Certificate {
     /// Whether `issuer`'s key made this certificate's signature. Pure math: it says nothing about
     /// whether to believe `issuer`.
     pub fn is_signed_by(&self, issuer: &Self) -> bool {
+        self.signature_check(issuer) == SignatureCheck::Valid
+    }
+
+    /// [`is_signed_by`](Self::is_signed_by) that tells a bad signature
+    /// ([`SignatureCheck::Invalid`]) from one this crate can't check
+    /// ([`SignatureCheck::Unsupported`]: ECDSA with SHA-1, SHA-224 or SHA-512, …), which
+    /// OpenSSL and the PHP twin may still verify.
+    pub fn signature_check(&self, issuer: &Self) -> SignatureCheck {
         verify::signed_by(&self.tbs, &self.signature_parameters, &issuer.spki)
     }
 

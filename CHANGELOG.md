@@ -54,3 +54,5 @@ All notable changes to `crypto-for-rust-laravel` are documented in this file. Th
   instead of writing `null`, as PHP's `json_encode` refuses it.
 - An RSA key with an exponent of 2^33 or more fails to load (`WeakKey::RsaLargeExponent`) instead of
   loading a key `ring` could never verify with.
+- `Certificate::signature_check` tells an unsupported signature algorithm (ECDSA with SHA-1, SHA-224
+  or SHA-512, …) from a bad signature; `is_signed_by` still answers `false` for both.
