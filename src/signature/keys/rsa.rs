@@ -13,6 +13,8 @@ const MIN_BITS: usize = 2048;
 const MAX_BITS: usize = 8192;
 /// `ring` signs with RSA keys up to 4096 bits (plan D10: every signature goes through `ring`).
 const MAX_PRIVATE_BITS: usize = 4096;
+/// `ring` verifies exponents up to 2^33 − 1 only.
+const MAX_EXPONENT_BITS: usize = 33;
 
 /// An RSA key: public (`n`, `e`), or a key pair that can sign.
 #[derive(Clone)]
@@ -114,6 +116,9 @@ impl RsaKey {
         let odd = e.last().is_some_and(|byte| byte & 1 == 1);
         if e == [0] || e == [1] || !odd {
             return Err(WeakKey::RsaBadExponent.into());
+        }
+        if bit_length(&e) > MAX_EXPONENT_BITS {
+            return Err(WeakKey::RsaLargeExponent.into());
         }
         let private = match pkcs1 {
             None => None,

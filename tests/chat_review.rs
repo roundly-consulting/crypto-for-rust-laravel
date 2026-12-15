@@ -138,3 +138,20 @@ fn f4_a_non_finite_float_is_unencodable_not_null() {
     );
     assert!(fine.is_ok());
 }
+
+#[test]
+fn f5_an_rsa_exponent_ring_cant_verify_is_refused_at_load() {
+    use crypto_for_rust_laravel::error::WeakKey;
+    use crypto_for_rust_laravel::signature::keys::RsaKey;
+
+    let mut modulus = vec![0xff; 256];
+    modulus[255] = 0xfb;
+    let too_large = 8_589_934_593_u64.to_be_bytes(); // 2^33 + 1
+    let result = RsaKey::from_modulus_exponent(&modulus, &too_large);
+    assert!(
+        matches!(result, Err(CryptoError::WeakKey(WeakKey::RsaLargeExponent))),
+        "{result:?}"
+    );
+    let largest = 8_589_934_591_u64.to_be_bytes(); // 2^33 - 1
+    assert!(RsaKey::from_modulus_exponent(&modulus, &largest).is_ok());
+}

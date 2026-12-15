@@ -52,3 +52,5 @@ All notable changes to `crypto-for-rust-laravel` are documented in this file. Th
   `Unreadable`.
 - Signing a payload or header with a NaN or infinite float fails with `MalformedToken::Unencodable`
   instead of writing `null`, as PHP's `json_encode` refuses it.
+- An RSA key with an exponent of 2^33 or more fails to load (`WeakKey::RsaLargeExponent`) instead of
+  loading a key `ring` could never verify with.

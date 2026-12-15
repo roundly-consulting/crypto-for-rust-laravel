@@ -227,6 +227,10 @@ pub enum WeakKey {
     /// An even RSA exponent, or one below 3.
     #[error("The RSA public exponent must be an odd integer of at least 3 (65537 is the norm).")]
     RsaBadExponent,
+    /// An RSA exponent of 2^33 or more: `ring`, which verifies every RSA signature here, stops
+    /// below it, so the key could never verify. (Rust only; OpenSSL takes any size.)
+    #[error("The RSA public exponent must be below 2^33 (65537 is the norm).")]
+    RsaLargeExponent,
     /// A curve name this crate does not know.
     #[error("The curve [{0}] is not supported.")]
     UnsupportedCurve(String),
