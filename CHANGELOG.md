@@ -45,3 +45,5 @@ All notable changes to `crypto-for-rust-laravel` are documented in this file. Th
 - JSON parse errors carry PHP's error kind (control character, UTF-16, state mismatch).
 - `keys().ed25519().public_from_config` / `private_from_config` read a `base64:`-prefixed value as
   base64, so a real (binary) Ed25519 key loads from the environment.
+- On a local disk the first-boot generation lock sits beside the key (`<key>.lock`), as in PHP, so
+  hosts or containers sharing the key volume but not `storage/` serialise too.

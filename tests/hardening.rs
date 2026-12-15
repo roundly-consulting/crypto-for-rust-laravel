@@ -362,28 +362,22 @@ async fn a_lock_planted_in_the_shared_temp_dir_neither_blocks_nor_redirects(_app
 async fn the_lock_file_is_owner_only_and_never_a_symlink(_app: Application) -> laravel::Result<()> {
     use std::os::unix::fs::PermissionsExt;
 
-    let _disk = storage::fake("local")?;
+    // A local disk: the lock sits beside the key, owner-only.
+    let root = laravel::config().app.base_path.join(local_root());
     crypto()
         .keys()
         .hmac()
         .from_storage_or_generate("local", "one.key", 32)
         .await?;
-    let locks = base_root("private").join("storage/framework/crypto-locks");
-    let directory = std::fs::symlink_metadata(&locks).expect("the lock directory exists");
-    assert_eq!(directory.permissions().mode() & 0o777, 0o700);
-    let entries: Vec<_> = std::fs::read_dir(&locks)
-        .expect("lists")
-        .collect::<std::io::Result<_>>()?;
-    assert_eq!(entries.len(), 1);
-    let lock = std::fs::symlink_metadata(entries[0].path()).expect("the lock file");
+    let lock = std::fs::symlink_metadata(root.join("one.key.lock")).expect("the lock file");
     assert!(lock.file_type().is_file());
     assert_eq!(lock.permissions().mode() & 0o777, 0o600);
+    assert!(!base_root("private").join("storage/framework/crypto-locks").exists());
 
     // A symlink in the lock's place is refused, and its target is never created.
-    let key = hex::encode(ring::digest::digest(&ring::digest::SHA256, "local\0two.key".as_bytes()));
     let target = base_root("private").with_extension("target");
     let _ = std::fs::remove_file(&target);
-    std::os::unix::fs::symlink(&target, locks.join(format!("crypto-key-{key}.lock"))).expect("plants");
+    std::os::unix::fs::symlink(&target, root.join("two.key.lock")).expect("plants");
     let result = crypto()
         .keys()
         .hmac()
@@ -395,5 +389,72 @@ async fn the_lock_file_is_owner_only_and_never_a_symlink(_app: Application) -> l
     );
     assert!(!target.exists());
     let _ = std::fs::remove_dir_all(base_root("private"));
+    Ok(())
+}
+
+/// The `local` disk's configured root.
+fn local_root() -> std::path::PathBuf {
+    match laravel::config().filesystems.disks.get("local") {
+        Some(laravel::config::filesystems::DiskConfig::Local(local)) => local.root.clone(),
+        other => panic!("the local disk: {other:?}"),
+    }
+}
+
+/// Two apps with their own storage paths share one local key disk (`shared`), as two hosts or
+/// containers mounting one key volume do.
+fn create_on_the_shared_key_disk(app: &str) -> Application {
+    let root = base_root("beside");
+    let base = root.join(app);
+    std::fs::create_dir_all(&base).expect("creates the base path");
+    let shared = root.join("shared");
+    testing_for_rust_laravel::app::configure(DIR, CryptoServiceProvider)
+        .with_config(move |config, _| {
+            config.app.base_path = base.clone();
+            config.filesystems.disks.insert(
+                "keys".to_owned(),
+                laravel::config::filesystems::DiskConfig::Local(LocalDisk::new(shared.clone())),
+            );
+        })
+        .create()
+}
+
+fn create_on_the_shared_key_disk_a() -> Application {
+    let _ = std::fs::remove_dir_all(base_root("beside"));
+    create_on_the_shared_key_disk("a")
+}
+
+#[laravel::test(app = create_on_the_shared_key_disk_a)]
+async fn cr1_a_local_disks_lock_sits_beside_the_key(_app: Application) -> laravel::Result<()> {
+    crypto()
+        .keys()
+        .hmac()
+        .from_storage_or_generate("keys", "jwt/signing.key", 32)
+        .await?;
+    let root = base_root("beside");
+    let lock = root.join("shared/jwt/signing.key.lock");
+    let metadata = std::fs::symlink_metadata(&lock).expect("the lock beside the key");
+    assert!(metadata.file_type().is_file());
+    // Not in the app's own storage, which another host or container doesn't share.
+    assert!(!root.join("a/storage/framework/crypto-locks").exists());
+
+    // The other app, with its own storage path, contends for the same lock file.
+    let other = create_on_the_shared_key_disk("b");
+    let held = std::fs::OpenOptions::new().write(true).open(&lock)?;
+    held.lock()?;
+    let read = async || {
+        crypto()
+            .keys()
+            .hmac()
+            .from_storage_or_generate("keys", "jwt/signing.key", 32)
+            .await
+            .map(|_| ())
+    };
+    // The key exists by now, so only a generation would lock: plant a missing key's case.
+    std::fs::remove_file(root.join("shared/jwt/signing.key"))?;
+    let blocked = tokio::time::timeout(Duration::from_millis(300), other.scope(read)).await;
+    assert!(blocked.is_err(), "the other app didn't wait for the lock");
+    drop(held);
+    other.scope(read).await?;
+    let _ = std::fs::remove_dir_all(root);
     Ok(())
 }

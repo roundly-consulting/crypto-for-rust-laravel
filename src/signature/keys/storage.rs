@@ -136,10 +136,14 @@ fn is_public(disk_name: &str) -> bool {
     false
 }
 
-/// An exclusive OS file lock in the app's own `storage/framework/crypto-locks` directory (owner-only),
-/// keyed by disk and path. Released on drop. The shared temp directory is never used: any local
-/// user could pre-create or symlink a lock there and block or redirect key generation.
+/// An exclusive OS file lock, released on drop. On a local disk (also as a read-through disk's
+/// primary) the lock file sits beside the key (`<key>.lock`), as in the PHP twin, so every process
+/// and container sharing the key's directory takes the same lock. Any other disk locks in the
+/// app's own `storage/framework/crypto-locks` directory (owner-only), keyed by disk and path. The
+/// shared temp directory is never used: any local user could pre-create or symlink a lock there
+/// and block or redirect key generation.
 fn lock(disk_name: &str, path: &str) -> impl Future<Output = Result<std::fs::File>> + Send {
+    let location = beside_the_key(disk_name, path);
     let key =
         crate::codec::hex::encode(crate::hash::HashAlgorithm::Sha256.hash(format!("{disk_name}\0{path}").as_bytes()));
     let directory = laravel::config().app.storage_path("framework/crypto-locks");
@@ -149,7 +153,16 @@ fn lock(disk_name: &str, path: &str) -> impl Future<Output = Result<std::fs::Fil
     };
     async move {
         tokio::task::spawn_blocking(move || {
-            let file = private_lock_file(&directory, &format!("crypto-key-{key}.lock")).ok()?;
+            let file = match location {
+                Some((key_directory, name)) => {
+                    // The key's own directory (created as the disk would), resolved, so a disk
+                    // root behind a symlink still locks; the lock file itself is checked as ever.
+                    std::fs::create_dir_all(&key_directory).ok()?;
+                    let resolved = std::fs::canonicalize(&key_directory).ok()?;
+                    private_lock_file(&resolved, &name).ok()?
+                }
+                None => private_lock_file(&directory, &format!("crypto-key-{key}.lock")).ok()?,
+            };
             file.lock().ok()?;
             Some(file)
         })
@@ -158,6 +171,38 @@ fn lock(disk_name: &str, path: &str) -> impl Future<Output = Result<std::fs::Fil
         .flatten()
         .ok_or_else(|| unlockable.into())
     }
+}
+
+/// The directory and lock file name beside the key at `path` on a local disk; `None` for any
+/// other disk, and for a path that isn't plainly relative (the disk refuses those anyway).
+fn beside_the_key(disk_name: &str, path: &str) -> Option<(std::path::PathBuf, String)> {
+    use laravel::config::filesystems::DiskConfig;
+    use std::path::{Component, Path};
+
+    let config = laravel::config();
+    let mut name = disk_name;
+    let mut root = None;
+    for _ in 0..=config.filesystems.disks.len() {
+        match config.filesystems.disks.get(name)? {
+            DiskConfig::Local(local) => {
+                root = Some(config.app.base_path.join(&local.root));
+                break;
+            }
+            DiskConfig::ReadThrough(read_through) => name = &read_through.primary,
+            _ => return None,
+        }
+    }
+    let relative = Path::new(path);
+    if relative.components().next().is_none()
+        || !relative
+            .components()
+            .all(|component| matches!(component, Component::Normal(_)))
+    {
+        return None;
+    }
+    let key = root?.join(relative);
+    let file = key.file_name()?.to_str()?;
+    Some((key.parent()?.to_path_buf(), format!("{file}.lock")))
 }
 
 /// Opens (creating it owner-only first, `O_CREAT | O_EXCL`) the regular file `name` in the
