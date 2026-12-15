@@ -47,3 +47,6 @@ All notable changes to `crypto-for-rust-laravel` are documented in this file. Th
   base64, so a real (binary) Ed25519 key loads from the environment.
 - On a local disk the first-boot generation lock sits beside the key (`<key>.lock`), as in PHP, so
   hosts or containers sharing the key volume but not `storage/` serialise too.
+- An EC private key whose scalar lost its leading zeros (older OpenSSL) loads, padded back as OpenSSL
+  does; a SEC1 key without its public point fails with `KeyLoad::MissingPublicPoint` instead of
+  `Unreadable`.

@@ -63,6 +63,8 @@ pub(crate) enum Private {
         y: Vec<u8>,
     },
     OtherCurve(String),
+    /// A SEC1 key without its `[1] publicKey` field.
+    EcWithoutPoint(EcCurve),
     Other,
 }
 
@@ -270,11 +272,18 @@ fn sec1(der: &[u8], outer: Option<EcCurve>) -> Option<Private> {
         Ok(curve) => curve,
         Err(name) => return Some(Private::OtherCurve(name)),
     };
-    if scalar.len() != curve.coordinate_bytes() {
+    // Some tools (OpenSSL 1.0.x among them) strip the scalar's leading zeros: pad it back, as
+    // OpenSSL does on load. Longer than the curve, or zero, is no key.
+    let size = curve.coordinate_bytes();
+    if scalar.len() > size || scalar.iter().all(|byte| *byte == 0) {
         return None;
     }
-    // OpenSSL always writes the public point; a key without one can't be checked here.
-    let (x, y) = curve.decode_point(&point?)?;
+    let scalar = [vec![0; size - scalar.len()], scalar].concat();
+    // Without the public point (`openssl ec -no_public`) the key can't be checked or used here.
+    let Some(point) = point else {
+        return Some(Private::EcWithoutPoint(curve));
+    };
+    let (x, y) = curve.decode_point(&point)?;
     Some(Private::Ec { curve, scalar, x, y })
 }
 

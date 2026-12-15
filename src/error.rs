@@ -252,6 +252,10 @@ pub enum KeyLoad {
     /// An EC key on a curve this crate doesn't support.
     #[error("The EC curve [{0}] is not supported.")]
     UnsupportedCurve(String),
+    /// A SEC1 EC private key written without its public point (`openssl ec -no_public`). OpenSSL
+    /// derives the point; this crate doesn't (Rust only): re-export the key with it.
+    #[error("The {0} private key has no public point; re-export it with one (`openssl ec -in key.pem`).")]
+    MissingPublicPoint(String),
     /// Nothing at the storage path.
     #[error("No key material was found on disk [{disk}] at [{path}].")]
     MissingFile {

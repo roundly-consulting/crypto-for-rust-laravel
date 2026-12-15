@@ -71,11 +71,15 @@ impl EcKey {
 
     /// Reads a private key from PEM text: PKCS#8 `PRIVATE KEY` or SEC1 `EC PRIVATE KEY`.
     ///
-    /// Fails as [`public`](Self::public) does, and on a key whose public point doesn't match.
+    /// Fails as [`public`](Self::public) does, on a key whose public point doesn't match, and with
+    /// [`KeyLoad::MissingPublicPoint`] on a SEC1 key written without its public point
+    /// (`openssl ec -no_public`): re-export it with the point (`openssl ec -in key.pem`). A scalar
+    /// whose leading zeros were stripped (older OpenSSL) is padded back, as OpenSSL loads it.
     pub fn private(pem: impl AsRef<[u8]>) -> Result<Self> {
         match der::private_from_pem(pem.as_ref()) {
             Some(Private::Ec { curve, scalar, x, y }) => Self::pair(curve, Zeroizing::new(scalar), x, y),
             Some(Private::OtherCurve(name)) => Err(KeyLoad::UnsupportedCurve(name).into()),
+            Some(Private::EcWithoutPoint(curve)) => Err(KeyLoad::MissingPublicPoint(curve.name().to_owned()).into()),
             Some(_) => Err(wrong_type("private")),
             None => Err(KeyLoad::Unreadable("private".to_owned()).into()),
         }

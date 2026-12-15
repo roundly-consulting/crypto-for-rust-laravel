@@ -1,0 +1,102 @@
+//! The claude.ai chat review findings (2026-12-15), pinned.
+
+use crypto_for_rust_laravel::CryptoError;
+use crypto_for_rust_laravel::codec::base64;
+use crypto_for_rust_laravel::error::KeyLoad;
+use crypto_for_rust_laravel::signature::keys::EcKey;
+use crypto_for_rust_laravel::signature::{Es, Signer, Verifier};
+
+/// The DER inside a PEM.
+fn der(pem: &str) -> Vec<u8> {
+    let body: String = pem.lines().filter(|line| !line.starts_with("-----")).collect();
+    base64::decode(&body).expect("base64")
+}
+
+fn pem(label: &str, der: &[u8]) -> String {
+    format!(
+        "-----BEGIN {label}-----\n{}\n-----END {label}-----\n",
+        base64::encode(der)
+    )
+}
+
+/// The private scalar of a generated key (from its OpenSSL-layout PKCS#8).
+fn scalar(key: &EcKey) -> Vec<u8> {
+    let der = der(&key.private_pem().expect("pem"));
+    let size = key.coordinate_bytes();
+    let marker = [0x02, 0x01, 0x01, 0x04, u8::try_from(size).expect("size")];
+    let at = der
+        .windows(5)
+        .position(|window| window == marker)
+        .expect("the ECPrivateKey")
+        + 5;
+    der[at..at + size].to_vec()
+}
+
+/// A tag-length-value with a short or one/two-byte long length.
+fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
+    let mut out = vec![tag];
+    match content.len() {
+        n if n < 0x80 => out.push(u8::try_from(n).expect("short")),
+        n if n < 0x100 => out.extend([0x81, u8::try_from(n).expect("one byte")]),
+        n => out.extend([
+            0x82,
+            u8::try_from(n >> 8).expect("hi"),
+            u8::try_from(n & 0xff).expect("lo"),
+        ]),
+    }
+    out.extend_from_slice(content);
+    out
+}
+
+/// SEC1 `EC PRIVATE KEY` DER, with or without the public point.
+fn sec1(curve_oid: &[u8], scalar: &[u8], point: Option<&[u8]>) -> Vec<u8> {
+    let mut fields = tlv(0x02, &[1]);
+    fields.extend(tlv(0x04, scalar));
+    fields.extend(tlv(0xa0, &tlv(0x06, curve_oid)));
+    if let Some(point) = point {
+        let mut bits = vec![0];
+        bits.extend_from_slice(point);
+        fields.extend(tlv(0xa1, &tlv(0x03, &bits)));
+    }
+    tlv(0x30, &fields)
+}
+
+const P256: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07];
+const P384: &[u8] = &[0x2b, 0x81, 0x04, 0x00, 0x22];
+
+fn point(key: &EcKey) -> Vec<u8> {
+    let coordinates = key.coordinates();
+    [vec![0x04], coordinates.x, coordinates.y].concat()
+}
+
+#[test]
+fn f2_a_scalar_without_its_leading_zeros_loads_and_signs() {
+    let key = loop {
+        let key = EcKey::generate("P-256").expect("generates");
+        if scalar(&key)[0] == 0 {
+            break key;
+        }
+    };
+    let stripped = scalar(&key)[1..].to_vec();
+    let short = EcKey::private(pem("EC PRIVATE KEY", &sec1(P256, &stripped, Some(&point(&key)))))
+        .expect("a 31-byte P-256 scalar loads, as OpenSSL loads it");
+    let signature = Es::new(short).sign(b"message").expect("signs");
+    assert!(Es::new(key.clone()).verify(b"message", &signature));
+
+    // Longer than the curve, or all zero, is still refused.
+    let long = [vec![0x00], scalar(&EcKey::generate("P-256").expect("generates"))].concat();
+    assert!(EcKey::private(pem("EC PRIVATE KEY", &sec1(P256, &long, Some(&point(&key))))).is_err());
+    assert!(EcKey::private(pem("EC PRIVATE KEY", &sec1(P256, &[0; 31], Some(&point(&key))))).is_err());
+}
+
+#[test]
+fn f3_a_private_key_without_its_public_point_has_its_own_error() {
+    for (curve, oid) in [("P-256", P256), ("P-384", P384)] {
+        let key = EcKey::generate(curve).expect("generates");
+        let result = EcKey::private(pem("EC PRIVATE KEY", &sec1(oid, &scalar(&key), None)));
+        assert!(
+            matches!(result, Err(CryptoError::KeyLoad(KeyLoad::MissingPublicPoint(ref name))) if name == curve),
+            "{curve}: {result:?}"
+        );
+    }
+}
