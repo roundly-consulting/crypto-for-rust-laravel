@@ -24,7 +24,7 @@ features = ["testing"]
 [dependencies]
 laravel-rust = { version = "0.3", default-features = false }
 crypto-bigint = { version = "0.7", default-features = false, features = ["alloc"] }
-package-toolkit-for-rust-laravel = { version = "0.1", path = "../package-toolkit-for-rust-laravel" }
+package-toolkit-for-rust-laravel = { version = "0.1" }
 # Named exceptions (owner answers Q1 + Q29): the NIST-curve math `ring` lacks, i.e. ES512 (P-521),
 # public points derived from private scalars, and ECDSA over any hash in X.509. `p256` is already
 # in laravel-rust's tree (aws-sigv4).
@@ -46,7 +46,7 @@ zeroize = "1.8"
 [dev-dependencies]
 crypto-for-rust-laravel = { path = ".", features = ["testing"] }
 laravel-rust = { version = "0.3", default-features = false }
-testing-for-rust-laravel = { version = "0.1", path = "../testing-for-rust-laravel" }
+testing-for-rust-laravel = { version = "0.1" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [lints.rust]
