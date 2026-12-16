@@ -247,12 +247,9 @@ fn php_ecdsa_signatures_verify_raw_and_der() {
             hex_codec::encode(ec_der::from_raw(&raw, key.coordinate_bytes()).expect("converts")),
             text(case, "der")
         );
-        // ring has no P-521: ES512 verification fails closed (pending the owner's `p521` call).
-        let supported = curve != "P-521";
-        assert_eq!(Es::new(key.clone()).verify(&message, &raw), supported, "{curve}");
-        assert_eq!(
+        assert!(Es::new(key.clone()).verify(&message, &raw), "{curve}");
+        assert!(
             KeyVerifier.verify(&PublicKey::Ec(key), &message, &hex(case, "der")),
-            supported,
             "{curve}"
         );
     }

@@ -179,11 +179,7 @@ impl Signer for Es {
     }
 
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>> {
-        let pair = self.key.signing_pair()?;
-        let signature = pair
-            .sign(&ring::rand::SystemRandom::new(), message)
-            .map_err(|_| KeyLoad::SigningFailed)?;
-        Ok(signature.as_ref().to_vec())
+        self.key.sign(message)
     }
 }
 
@@ -193,15 +189,7 @@ impl Verifier for Es {
     }
 
     fn verify(&self, message: &[u8], signature: &[u8]) -> bool {
-        if signature.len() != self.key.coordinate_bytes() * 2 {
-            return false;
-        }
-        let Some(algorithm) = self.key.curve().fixed_verification() else {
-            return false;
-        };
-        UnparsedPublicKey::new(algorithm, self.key.point())
-            .verify(message, signature)
-            .is_ok()
+        self.key.verify(message, signature)
     }
 }
 

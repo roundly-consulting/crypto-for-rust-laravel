@@ -10,9 +10,10 @@ All notable changes to `crypto-for-rust-laravel` are documented in this file. Th
 
 - Codecs (base64url, base64, base32, hex), a CSPRNG for bytes, tokens and TOTP secrets, digests
   with peppers and streaming, HMAC, HKDF and AES-256-GCM, byte-identical to `crypto-for-laravel`.
-- RSA, EC (P-256/P-384) and Ed25519 keys and HMAC secrets: PEM/DER import and export, generation,
+- RSA, EC (P-256/P-384/P-521) and Ed25519 keys and HMAC secrets: PEM/DER import and export, generation,
   loading from a storage disk or config, and generate-once on first boot.
-- HS/RS/ES/EdDSA signers and verifiers, the ECDSA DER ⇄ raw codec, and a verifier for any public key.
+- HS/RS/ES/EdDSA signers and verifiers (ES512 / P-521 on `RustCrypto`'s `p521`, since `ring` has
+  no P-521), the ECDSA DER ⇄ raw codec, and a verifier for any public key.
 - JWS (compact and flattened) with a pinned algorithm, PHP-compatible claims and JSON, and JWKs
   with RFC 7638 thumbprints.
 - `Jws::verify_with_max_bytes`: `verify` with the caller's cap on the token length, for signed
@@ -48,11 +49,12 @@ All notable changes to `crypto-for-rust-laravel` are documented in this file. Th
 - On a local disk the first-boot generation lock sits beside the key (`<key>.lock`), as in PHP, so
   hosts or containers sharing the key volume but not `storage/` serialise too.
 - An EC private key whose scalar lost its leading zeros (older OpenSSL) loads, padded back as OpenSSL
-  does; a SEC1 key without its public point fails with `KeyLoad::MissingPublicPoint` instead of
-  `Unreadable`.
+  does; a key without its public point (`openssl ec -no_public`) gets the point derived, as OpenSSL
+  does.
 - Signing a payload or header with a NaN or infinite float fails with `MalformedToken::Unencodable`
   instead of writing `null`, as PHP's `json_encode` refuses it.
 - An RSA key with an exponent of 2^33 or more fails to load (`WeakKey::RsaLargeExponent`) instead of
   loading a key `ring` could never verify with.
-- `Certificate::signature_check` tells an unsupported signature algorithm (ECDSA with SHA-1, SHA-224
-  or SHA-512, …) from a bad signature; `is_signed_by` still answers `false` for both.
+- `Certificate::signature_check` tells an unsupported signature algorithm (RSA with SHA-224, Ed448,
+  DSA, …) from a bad signature; `is_signed_by` still answers `false` for both. ECDSA certificates
+  verify with any hash (SHA-1/224/256/384/512) on P-256, P-384 and P-521, as OpenSSL does.

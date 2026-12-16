@@ -86,12 +86,11 @@ fn php_ecdsa_tokens_verify() {
         let key = EcKey::public(text(&keys.golden["ec"][curve], "public")).expect("reads");
         let algorithm = key.algorithm();
         let result = Jws.verify(text(case, "token"), &Es::new(key), algorithm);
-        if curve == "P-521" {
-            // ring has no P-521: ES512 fails closed (pending the owner's `p521` call).
-            assert_error(result, "Signature verification failed.");
-        } else {
-            assert_eq!(result.expect("verifies").string("sub").expect("a sub"), "alice");
-        }
+        assert_eq!(
+            result.expect("verifies").string("sub").expect("a sub"),
+            "alice",
+            "{curve}"
+        );
     }
 }
 

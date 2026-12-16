@@ -2,7 +2,6 @@
 
 use crypto_for_rust_laravel::CryptoError;
 use crypto_for_rust_laravel::codec::base64;
-use crypto_for_rust_laravel::error::KeyLoad;
 use crypto_for_rust_laravel::signature::keys::EcKey;
 use crypto_for_rust_laravel::signature::{Es, Signer, Verifier};
 
@@ -90,14 +89,14 @@ fn f2_a_scalar_without_its_leading_zeros_loads_and_signs() {
 }
 
 #[test]
-fn f3_a_private_key_without_its_public_point_has_its_own_error() {
+fn f3_a_private_key_without_its_public_point_gets_it_derived() {
+    // Owner answer Q29: OpenSSL derives the point, and so does this crate now.
     for (curve, oid) in [("P-256", P256), ("P-384", P384)] {
         let key = EcKey::generate(curve).expect("generates");
-        let result = EcKey::private(pem("EC PRIVATE KEY", &sec1(oid, &scalar(&key), None)));
-        assert!(
-            matches!(result, Err(CryptoError::KeyLoad(KeyLoad::MissingPublicPoint(ref name))) if name == curve),
-            "{curve}: {result:?}"
-        );
+        let derived = EcKey::private(pem("EC PRIVATE KEY", &sec1(oid, &scalar(&key), None)))
+            .unwrap_or_else(|error| panic!("{curve}: {error}"));
+        assert_eq!(derived.public_pem(), key.public_pem(), "{curve}");
+        assert!(Es::new(key).verify(b"m", &Es::new(derived).sign(b"m").expect("signs")));
     }
 }
 
@@ -167,9 +166,17 @@ fn f6_an_unsupported_signature_algorithm_is_told_apart_from_a_bad_signature() {
     ))
     .expect("the fixture");
     let certificate = Certificate::from_pem(&pem).expect("parses");
-    // `openssl verify` accepts it; `ring` has no ECDSA with SHA-512 on P-256.
-    assert!(!certificate.is_self_signed());
-    assert_eq!(certificate.signature_check(&certificate), SignatureCheck::Unsupported);
+    // `openssl verify` accepts it, and so does this crate since owner answer Q29.
+    assert!(certificate.is_self_signed());
+    assert_eq!(certificate.signature_check(&certificate), SignatureCheck::Valid);
+    // RSA with SHA-224 is still an algorithm with no verifier here.
+    let pem = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/x509/rsa-sha224.pem"
+    ))
+    .expect("the fixture");
+    let unsupported = Certificate::from_pem(&pem).expect("parses");
+    assert_eq!(unsupported.signature_check(&unsupported), SignatureCheck::Unsupported);
 
     let chain = TestCertificates::self_signed().issue().expect("mints");
     let other = chain.leaf();

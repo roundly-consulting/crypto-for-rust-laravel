@@ -63,8 +63,6 @@ pub(crate) enum Private {
         y: Vec<u8>,
     },
     OtherCurve(String),
-    /// A SEC1 key without its `[1] publicKey` field.
-    EcWithoutPoint(EcCurve),
     Other,
 }
 
@@ -279,9 +277,10 @@ fn sec1(der: &[u8], outer: Option<EcCurve>) -> Option<Private> {
         return None;
     }
     let scalar = [vec![0; size - scalar.len()], scalar].concat();
-    // Without the public point (`openssl ec -no_public`) the key can't be checked or used here.
-    let Some(point) = point else {
-        return Some(Private::EcWithoutPoint(curve));
+    // Without the public point (`openssl ec -no_public`) it is derived, as OpenSSL does.
+    let point = match point {
+        Some(point) => point,
+        None => crate::signature::keys::nist::public_point(curve, &scalar)?,
     };
     let (x, y) = curve.decode_point(&point)?;
     Some(Private::Ec { curve, scalar, x, y })

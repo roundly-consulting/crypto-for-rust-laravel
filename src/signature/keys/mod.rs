@@ -5,6 +5,7 @@ mod curve;
 pub(crate) mod der;
 mod ec;
 mod hmac_secret;
+pub(crate) mod nist;
 mod okp;
 mod rsa;
 mod storage;

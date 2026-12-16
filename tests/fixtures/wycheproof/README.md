@@ -35,7 +35,9 @@ Each vector's `result` is checked against our verifier's accept/reject decision:
   `tests/Unit/Signature/SignersTest.php`).
 - **Curves/hashes we do not expose** — only P-256/SHA-256, RSA-2048/SHA-256, and Ed25519 files
   are imported. P-384/P-521 and other RSA sizes share the same code paths (curve/OID and digest
-  are data-driven), so a single curve/size file exercises the parser and verifier logic.
+  are data-driven), so a single curve/size file exercises the parser and verifier logic. (In the
+  Rust twin P-521 runs on `RustCrypto`'s `p521`, not `ring`; it is checked against the PHP
+  goldens and OpenSSL instead.)
 - **Key-import edge files** (e.g. RSA `e`, small primes) — covered directly by
   `tests/Unit/Signature/KeysTest.php` (M1: modulus ceiling + exponent validation), not via the
   signature-verify corpus.

@@ -261,7 +261,7 @@ impl Certificate {
 
     /// [`is_signed_by`](Self::is_signed_by) that tells a bad signature
     /// ([`SignatureCheck::Invalid`]) from one this crate can't check
-    /// ([`SignatureCheck::Unsupported`]: ECDSA with SHA-1, SHA-224 or SHA-512, …), which
+    /// ([`SignatureCheck::Unsupported`]: RSA with SHA-224, Ed448, DSA, …), which
     /// OpenSSL and the PHP twin may still verify.
     pub fn signature_check(&self, issuer: &Self) -> SignatureCheck {
         verify::signed_by(&self.tbs, &self.signature_parameters, &issuer.spki)

@@ -1,11 +1,13 @@
 //! `X509_verify` on `ring`: the outer and inner signature algorithms must be identical, and the
-//! signature must verify under the issuer's key with the algorithm both name.
+//! signature must verify under the issuer's key with the algorithm both name. ECDSA pairs `ring`
+//! has no verifier for (P-521, SHA-1, SHA-224, SHA-512) verify on `RustCrypto`'s curves.
 
 use ring::signature::{self as ring_signature, RsaPublicKeyComponents, UnparsedPublicKey, VerificationAlgorithm};
 
 use crate::asn1::{DerElement, TagClass};
-use crate::signature::keys::EcCurve;
+use crate::signature::ec_der;
 use crate::signature::keys::der::{self as key_der, Public};
+use crate::signature::keys::{EcCurve, nist};
 use crate::x509::certificate::encode;
 
 /// What a signature check found. A `bool` check ([`Certificate::is_signed_by`]) reads only
@@ -19,9 +21,9 @@ pub enum SignatureCheck {
     /// The signature is malformed, doesn't match the issuer's key, or the outer and inner
     /// algorithms differ.
     Invalid,
-    /// The algorithm can't be verified here, though OpenSSL (and so the PHP twin) may: ECDSA
-    /// with SHA-1, SHA-224 or SHA-512, ECDSA on P-521, RSA-PSS with SHA-1, or an algorithm this
-    /// crate doesn't know. `ring`, which checks every signature, has no such verifier.
+    /// The algorithm can't be verified here, though OpenSSL (and so the PHP twin) may: RSA with
+    /// SHA-224, RSA-PSS with SHA-1 or SHA-224, Ed448, DSA, or an algorithm this crate doesn't
+    /// know.
     Unsupported,
 }
 
@@ -109,7 +111,11 @@ pub(crate) fn signed_by(tbs: &[u8], signed: &Signed, issuer_spki: &[u8]) -> Sign
                 (EcCurve::P256, Hash::Sha384) => &ring_signature::ECDSA_P256_SHA384_ASN1,
                 (EcCurve::P384, Hash::Sha256) => &ring_signature::ECDSA_P384_SHA256_ASN1,
                 (EcCurve::P384, Hash::Sha384) => &ring_signature::ECDSA_P384_SHA384_ASN1,
-                _ => return SignatureCheck::Unsupported,
+                _ => {
+                    return check(ec_der::to_raw(signature, curve.coordinate_bytes()).is_ok_and(|raw| {
+                        nist::verify_prehash(curve, &key_der::uncompressed(&x, &y), &digest(hash, tbs), &raw)
+                    }));
+                }
             };
             UnparsedPublicKey::new(verification, key_der::uncompressed(&x, &y))
                 .verify(tbs, signature)
@@ -123,10 +129,28 @@ pub(crate) fn signed_by(tbs: &[u8], signed: &Signed, issuer_spki: &[u8]) -> Sign
         (SignatureAlgorithm::Unverifiable, _) => return SignatureCheck::Unsupported,
         _ => false,
     };
+    check(verified)
+}
+
+fn check(verified: bool) -> SignatureCheck {
     if verified {
         SignatureCheck::Valid
     } else {
         SignatureCheck::Invalid
+    }
+}
+
+/// `data`'s digest under `hash`.
+fn digest(hash: Hash, data: &[u8]) -> Vec<u8> {
+    use crate::hash::HashAlgorithm;
+    use sha2::Digest as _;
+
+    match hash {
+        Hash::Sha1 => HashAlgorithm::Sha1.hash(data),
+        Hash::Sha224 => sha2::Sha224::digest(data).to_vec(),
+        Hash::Sha256 => HashAlgorithm::Sha256.hash(data),
+        Hash::Sha384 => HashAlgorithm::Sha384.hash(data),
+        Hash::Sha512 => HashAlgorithm::Sha512.hash(data),
     }
 }
 
