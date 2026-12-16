@@ -22,7 +22,7 @@ testing = []
 features = ["testing"]
 
 [dependencies]
-laravel-rust = { version = "0.2", default-features = false }
+laravel-rust = { version = "0.3", default-features = false }
 crypto-bigint = { version = "0.7", default-features = false, features = ["alloc"] }
 package-toolkit-for-rust-laravel = { version = "0.1", path = "../package-toolkit-for-rust-laravel" }
 # Named exceptions (owner answers Q1 + Q29): the NIST-curve math `ring` lacks, i.e. ES512 (P-521),
@@ -45,7 +45,7 @@ zeroize = "1.8"
 
 [dev-dependencies]
 crypto-for-rust-laravel = { path = ".", features = ["testing"] }
-laravel-rust = { version = "0.2", default-features = false }
+laravel-rust = { version = "0.3", default-features = false }
 testing-for-rust-laravel = { version = "0.1", path = "../testing-for-rust-laravel" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 

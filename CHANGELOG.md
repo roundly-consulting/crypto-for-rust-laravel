@@ -6,6 +6,10 @@ All notable changes to `crypto-for-rust-laravel` are documented in this file. Th
 
 ## Unreleased
 
+### Changed
+
+- Builds on Laravel Rust 0.3 (`laravel-rust = "0.3"`).
+
 ### Added
 
 - Codecs (base64url, base64, base32, hex), a CSPRNG for bytes, tokens and TOTP secrets, digests
