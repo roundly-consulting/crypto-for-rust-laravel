@@ -1,6 +1,6 @@
 //! A CSPRNG for bytes, tokens and TOTP secrets, with the PHP twin's bounds and alphabets.
 
-use ring::rand::{SecureRandom, SystemRandom};
+use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 
 use crate::codec::{base32, base64url};
 use crate::error::{CryptoError, InvalidLength, KeyLoad, Result};

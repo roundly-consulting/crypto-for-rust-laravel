@@ -33,7 +33,7 @@ impl Hkdf {
         if length < 1 || length > maximum {
             return Err(InvalidHkdfParameter::Length { length, maximum }.into());
         }
-        // RFC 5869 by hand on HMAC: ring's HKDF has no SHA-1, and PHP offers it.
+        // RFC 5869 by hand on HMAC: `aws-lc-rs`'s HKDF has no SHA-1, and PHP offers it.
         let salt = salt.as_ref();
         let zeros = vec![0u8; size];
         let prk = self.algorithm.mac(if salt.is_empty() { &zeros } else { salt }, ikm);

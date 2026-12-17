@@ -317,8 +317,8 @@ fn create_with_a_private_base_path(root: std::path::PathBuf) -> Application {
 
 /// The lock file the shared temp directory held before: anyone on the host could create it.
 fn old_temp_lock(disk: &str, path: &str) -> std::path::PathBuf {
-    let key = hex::encode(ring::digest::digest(
-        &ring::digest::SHA256,
+    let key = hex::encode(aws_lc_rs::digest::digest(
+        &aws_lc_rs::digest::SHA256,
         format!("{disk}\0{path}").as_bytes(),
     ));
     std::env::temp_dir().join(format!("crypto-key-{key}.lock"))

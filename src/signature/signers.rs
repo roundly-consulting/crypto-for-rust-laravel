@@ -1,4 +1,4 @@
-use ring::signature::{self as ring_signature, RsaPublicKeyComponents, UnparsedPublicKey};
+use aws_lc_rs::signature::{self as lc_signature, RsaPublicKeyComponents, UnparsedPublicKey};
 
 use crate::error::{AlgorithmMismatch, KeyLoad, Result, WeakKey};
 use crate::hash::constant_time_equals;
@@ -100,21 +100,21 @@ impl Rs {
     fn parameters(
         &self,
     ) -> (
-        &'static dyn ring_signature::RsaEncoding,
-        &'static ring_signature::RsaParameters,
+        &'static dyn lc_signature::RsaEncoding,
+        &'static lc_signature::RsaParameters,
     ) {
         match self.algorithm {
             Algorithm::RS384 => (
-                &ring_signature::RSA_PKCS1_SHA384,
-                &ring_signature::RSA_PKCS1_2048_8192_SHA384,
+                &lc_signature::RSA_PKCS1_SHA384,
+                &lc_signature::RSA_PKCS1_2048_8192_SHA384,
             ),
             Algorithm::RS512 => (
-                &ring_signature::RSA_PKCS1_SHA512,
-                &ring_signature::RSA_PKCS1_2048_8192_SHA512,
+                &lc_signature::RSA_PKCS1_SHA512,
+                &lc_signature::RSA_PKCS1_2048_8192_SHA512,
             ),
             _ => (
-                &ring_signature::RSA_PKCS1_SHA256,
-                &ring_signature::RSA_PKCS1_2048_8192_SHA256,
+                &lc_signature::RSA_PKCS1_SHA256,
+                &lc_signature::RSA_PKCS1_2048_8192_SHA256,
             ),
         }
     }
@@ -127,10 +127,10 @@ impl Signer for Rs {
 
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>> {
         let pair = self.key.pair().ok_or(KeyLoad::SigningFailed)?;
-        let mut signature = vec![0u8; pair.public().modulus_len()];
+        let mut signature = vec![0u8; pair.public_modulus_len()];
         pair.sign(
             self.parameters().0,
-            &ring::rand::SystemRandom::new(),
+            &aws_lc_rs::rand::SystemRandom::new(),
             message,
             &mut signature,
         )
@@ -229,7 +229,7 @@ impl Verifier for EdDsa {
 
     fn verify(&self, message: &[u8], signature: &[u8]) -> bool {
         signature.len() == 64
-            && UnparsedPublicKey::new(&ring_signature::ED25519, self.key.public_key())
+            && UnparsedPublicKey::new(&lc_signature::ED25519, self.key.public_key())
                 .verify(message, signature)
                 .is_ok()
     }

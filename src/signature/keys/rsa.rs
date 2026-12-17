@@ -1,7 +1,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use ring::signature::RsaKeyPair;
+use aws_lc_rs::signature::RsaKeyPair;
 use zeroize::Zeroizing;
 
 use crate::asn1::pem;
@@ -11,9 +11,10 @@ use crate::signature::keys::der::{self, Private, Public};
 
 const MIN_BITS: usize = 2048;
 const MAX_BITS: usize = 8192;
-/// `ring` signs with RSA keys up to 4096 bits (plan D10: every signature goes through `ring`).
+/// RSA keys sign up to 4096 bits: the limit `ring` set in 0.1, kept on `aws-lc-rs` (plan D10: every
+/// signature goes through it).
 const MAX_PRIVATE_BITS: usize = 4096;
-/// `ring` verifies exponents up to 2^33 − 1 only.
+/// Exponents verify up to 2^33 − 1 only: the limit `ring` set in 0.1, kept on `aws-lc-rs`.
 const MAX_EXPONENT_BITS: usize = 33;
 
 /// An RSA key: public (`n`, `e`), or a key pair that can sign.
@@ -61,8 +62,8 @@ impl RsaKey {
 
     /// Reads a private key from PEM text: PKCS#8 `PRIVATE KEY` or PKCS#1 `RSA PRIVATE KEY`.
     ///
-    /// Fails as [`public`](Self::public) does, and on a key over 4096 bits (the most `ring`
-    /// signs with) or one `ring` refuses (an exponent under 65537, inconsistent parameters).
+    /// Fails as [`public`](Self::public) does, and on a key over 4096 bits (the most this crate
+    /// signs with) or one `aws-lc-rs` refuses (an exponent under 65537, inconsistent parameters).
     pub fn private(pem: impl AsRef<[u8]>) -> Result<Self> {
         match der::private_from_pem(pem.as_ref()) {
             Some(Private::Rsa { pkcs1, n, e }) => Self::checked(n, e, Some(Zeroizing::new(pkcs1)), "private"),
@@ -87,7 +88,7 @@ impl RsaKey {
 
     /// Generates a key pair of `bits` bits (2048 to 4096) with exponent 65537.
     ///
-    /// Fails on a size under 2048 or over 4096 bits (PHP allows 8192; `ring` signs up to 4096),
+    /// Fails on a size under 2048 or over 4096 bits (PHP allows 8192; this crate signs up to 4096),
     /// and when generation fails.
     pub fn generate(bits: usize) -> Result<Self> {
         if bits < MIN_BITS {

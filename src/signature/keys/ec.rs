@@ -1,7 +1,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use ring::signature::EcdsaKeyPair;
+use aws_lc_rs::signature::EcdsaKeyPair;
 use zeroize::Zeroizing;
 
 use crate::asn1::pem;
@@ -21,7 +21,7 @@ pub struct EcCoordinates {
 
 /// An EC key on P-256, P-384 or P-521: public, or a key pair that can sign.
 ///
-/// P-256 and P-384 sign on `ring`; P-521 (ES512), which `ring` lacks, signs on `RustCrypto`'s
+/// P-256 and P-384 sign on `aws-lc-rs`; P-521 (ES512) signs on `RustCrypto`'s
 /// `p521`.
 #[derive(Clone)]
 pub struct EcKey {
@@ -33,7 +33,7 @@ pub struct EcKey {
 
 struct EcPrivate {
     scalar: Zeroizing<Vec<u8>>,
-    /// `ring`'s key pair, for P-256 and P-384; P-521 signs with the scalar.
+    /// `aws-lc-rs`'s key pair, for P-256 and P-384; P-521 signs with the scalar.
     pair: Option<EcdsaKeyPair>,
 }
 
@@ -112,14 +112,14 @@ impl EcKey {
             let (x, y) = curve.decode_point(&point).ok_or(KeyLoad::GenerationFailed)?;
             return Self::pair(curve, scalar, x, y);
         };
-        let rng = ring::rand::SystemRandom::new();
+        let rng = aws_lc_rs::rand::SystemRandom::new();
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(algorithm, &rng).map_err(|_| KeyLoad::GenerationFailed)?;
         Self::private(pem::encode("PRIVATE KEY", pkcs8.as_ref())).map_err(|_| KeyLoad::GenerationFailed.into())
     }
 
     fn pair(curve: EcCurve, scalar: Zeroizing<Vec<u8>>, x: Vec<u8>, y: Vec<u8>) -> Result<Self> {
         let pair = match curve.fixed_signing() {
-            // `ring` checks the point against the scalar; for P-521 the point is derived and
+            // `aws-lc-rs` checks the point against the scalar; for P-521 the point is derived and
             // compared here.
             None => {
                 if nist::public_point(curve, &scalar).as_deref() != Some(der::uncompressed(&x, &y).as_slice()) {
@@ -128,13 +128,8 @@ impl EcKey {
                 None
             }
             Some(algorithm) => Some(
-                EcdsaKeyPair::from_private_key_and_public_key(
-                    algorithm,
-                    &scalar,
-                    &der::uncompressed(&x, &y),
-                    &ring::rand::SystemRandom::new(),
-                )
-                .map_err(|_| KeyLoad::Unreadable("private".to_owned()))?,
+                EcdsaKeyPair::from_private_key_and_public_key(algorithm, &scalar, &der::uncompressed(&x, &y))
+                    .map_err(|_| KeyLoad::Unreadable("private".to_owned()))?,
             ),
         };
         Ok(Self {
@@ -204,7 +199,7 @@ impl EcKey {
         let private = self.private.as_deref().ok_or(KeyLoad::SigningFailed)?;
         match &private.pair {
             Some(pair) => pair
-                .sign(&ring::rand::SystemRandom::new(), message)
+                .sign(&aws_lc_rs::rand::SystemRandom::new(), message)
                 .map(|signature| signature.as_ref().to_vec())
                 .map_err(|_| KeyLoad::SigningFailed.into()),
             None => nist::sign_prehash(self.curve, &private.scalar, &self.algorithm().hash().hash(message)),
@@ -217,7 +212,7 @@ impl EcKey {
             return false;
         }
         match self.curve.fixed_verification() {
-            Some(algorithm) => ring::signature::UnparsedPublicKey::new(algorithm, self.point())
+            Some(algorithm) => aws_lc_rs::signature::UnparsedPublicKey::new(algorithm, self.point())
                 .verify(message, signature)
                 .is_ok(),
             None => nist::verify_prehash(

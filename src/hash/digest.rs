@@ -15,8 +15,8 @@ pub struct Digest {
 
 /// Incremental plain or keyed hashing.
 enum Context {
-    Plain(ring::digest::Context),
-    Keyed(ring::hmac::Context),
+    Plain(aws_lc_rs::digest::Context),
+    Keyed(aws_lc_rs::hmac::Context),
 }
 
 impl Context {
@@ -121,11 +121,11 @@ impl Digest {
 
     fn context(self, pepper: Option<&[u8]>) -> Context {
         match pepper {
-            None => Context::Plain(ring::digest::Context::new(self.algorithm.digest_algorithm())),
+            None => Context::Plain(aws_lc_rs::digest::Context::new(self.algorithm.digest_algorithm())),
             Some(pepper) => {
                 // PHP's hash_init refuses an empty HMAC key; the twin keys it with "\0".
                 let key = if pepper.is_empty() { &[0u8][..] } else { pepper };
-                Context::Keyed(ring::hmac::Context::with_key(&ring::hmac::Key::new(
+                Context::Keyed(aws_lc_rs::hmac::Context::with_key(&aws_lc_rs::hmac::Key::new(
                     self.algorithm.hmac_algorithm(),
                     key,
                 )))

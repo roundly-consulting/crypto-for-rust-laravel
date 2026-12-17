@@ -1,4 +1,4 @@
-//! Digests, HMAC, HKDF and constant-time comparison, on `ring`.
+//! Digests, HMAC, HKDF and constant-time comparison, on `aws-lc-rs`.
 
 mod digest;
 mod hkdf;
@@ -60,33 +60,35 @@ impl HashAlgorithm {
         }
     }
 
-    pub(crate) fn digest_algorithm(self) -> &'static ring::digest::Algorithm {
+    pub(crate) fn digest_algorithm(self) -> &'static aws_lc_rs::digest::Algorithm {
         match self {
-            Self::Sha1 => &ring::digest::SHA1_FOR_LEGACY_USE_ONLY,
-            Self::Sha256 => &ring::digest::SHA256,
-            Self::Sha384 => &ring::digest::SHA384,
-            Self::Sha512 => &ring::digest::SHA512,
+            Self::Sha1 => &aws_lc_rs::digest::SHA1_FOR_LEGACY_USE_ONLY,
+            Self::Sha256 => &aws_lc_rs::digest::SHA256,
+            Self::Sha384 => &aws_lc_rs::digest::SHA384,
+            Self::Sha512 => &aws_lc_rs::digest::SHA512,
         }
     }
 
-    pub(crate) fn hmac_algorithm(self) -> ring::hmac::Algorithm {
+    pub(crate) fn hmac_algorithm(self) -> aws_lc_rs::hmac::Algorithm {
         match self {
-            Self::Sha1 => ring::hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY,
-            Self::Sha256 => ring::hmac::HMAC_SHA256,
-            Self::Sha384 => ring::hmac::HMAC_SHA384,
-            Self::Sha512 => ring::hmac::HMAC_SHA512,
+            Self::Sha1 => aws_lc_rs::hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY,
+            Self::Sha256 => aws_lc_rs::hmac::HMAC_SHA256,
+            Self::Sha384 => aws_lc_rs::hmac::HMAC_SHA384,
+            Self::Sha512 => aws_lc_rs::hmac::HMAC_SHA512,
         }
     }
 
     /// The raw digest of `data`.
     pub(crate) fn hash(self, data: &[u8]) -> Vec<u8> {
-        ring::digest::digest(self.digest_algorithm(), data).as_ref().to_vec()
+        aws_lc_rs::digest::digest(self.digest_algorithm(), data)
+            .as_ref()
+            .to_vec()
     }
 
     /// The raw HMAC of `data` under `key` (any length, the empty key included).
     pub(crate) fn mac(self, key: &[u8], data: &[u8]) -> Vec<u8> {
-        let key = ring::hmac::Key::new(self.hmac_algorithm(), key);
-        ring::hmac::sign(&key, data).as_ref().to_vec()
+        let key = aws_lc_rs::hmac::Key::new(self.hmac_algorithm(), key);
+        aws_lc_rs::hmac::sign(&key, data).as_ref().to_vec()
     }
 }
 

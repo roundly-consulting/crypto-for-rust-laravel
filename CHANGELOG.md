@@ -4,6 +4,16 @@ All notable changes to `crypto-for-rust-laravel` are documented in this file. Th
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- Builds on Laravel Rust 0.4 (`laravel-rust = "0.4"`).
+- Digests, HMAC, AES-256-GCM and RSA / ECDSA (P-256, P-384) / Ed25519 run on `aws-lc-rs`, the backend
+  Laravel Rust 0.4 itself uses, instead of `ring`, which left its dependency tree. Same bytes (the PHP
+  goldens and Wycheproof vectors pass unchanged) and the same key limits (RSA signing up to 4096 bits,
+  exponents below 2^33). Building needs a C compiler, as Laravel Rust 0.4's TLS does.
+
 ## 0.1.0 - 2026-12-16
 
 ### Changed

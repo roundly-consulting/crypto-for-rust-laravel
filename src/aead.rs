@@ -1,7 +1,7 @@
 //! AES-256-GCM, with the PHP twin's byte layout: `ciphertext ‖ tag`, sealed as
 //! `nonce ‖ ciphertext ‖ tag`.
 
-use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
+use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 
 use crate::error::{CryptoError, InvalidAeadParameter, Result};
 use crate::random;

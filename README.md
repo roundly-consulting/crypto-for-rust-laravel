@@ -27,7 +27,7 @@ service and a Laravel app read each other's output.
 
 ## Installation
 
-Requires Rust 1.99 and Laravel Rust 0.3.
+Requires Rust 1.99 and Laravel Rust 0.4.
 
 ```bash
 cargo add crypto-for-rust-laravel

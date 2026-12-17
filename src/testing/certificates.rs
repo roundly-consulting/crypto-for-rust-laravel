@@ -1,4 +1,4 @@
-//! Throwaway certificate chains, minted with this crate's DER writer and `ring`.
+//! Throwaway certificate chains, minted with this crate's DER writer and `aws-lc-rs`.
 
 use crate::asn1::{DerDecoder, writer};
 use crate::error::{MalformedCertificate, Result};

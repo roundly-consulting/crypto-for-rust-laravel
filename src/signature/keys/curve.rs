@@ -63,18 +63,18 @@ impl EcCurve {
         Self::ALL.into_iter().find(|curve| curve.oid() == oid)
     }
 
-    pub(crate) fn fixed_signing(self) -> Option<&'static ring::signature::EcdsaSigningAlgorithm> {
+    pub(crate) fn fixed_signing(self) -> Option<&'static aws_lc_rs::signature::EcdsaSigningAlgorithm> {
         match self {
-            Self::P256 => Some(&ring::signature::ECDSA_P256_SHA256_FIXED_SIGNING),
-            Self::P384 => Some(&ring::signature::ECDSA_P384_SHA384_FIXED_SIGNING),
+            Self::P256 => Some(&aws_lc_rs::signature::ECDSA_P256_SHA256_FIXED_SIGNING),
+            Self::P384 => Some(&aws_lc_rs::signature::ECDSA_P384_SHA384_FIXED_SIGNING),
             Self::P521 => None,
         }
     }
 
-    pub(crate) fn fixed_verification(self) -> Option<&'static ring::signature::EcdsaVerificationAlgorithm> {
+    pub(crate) fn fixed_verification(self) -> Option<&'static aws_lc_rs::signature::EcdsaVerificationAlgorithm> {
         match self {
-            Self::P256 => Some(&ring::signature::ECDSA_P256_SHA256_FIXED),
-            Self::P384 => Some(&ring::signature::ECDSA_P384_SHA384_FIXED),
+            Self::P256 => Some(&aws_lc_rs::signature::ECDSA_P256_SHA256_FIXED),
+            Self::P384 => Some(&aws_lc_rs::signature::ECDSA_P384_SHA384_FIXED),
             Self::P521 => None,
         }
     }

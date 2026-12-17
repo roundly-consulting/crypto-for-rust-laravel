@@ -1,8 +1,8 @@
-//! `X509_verify` on `ring`: the outer and inner signature algorithms must be identical, and the
-//! signature must verify under the issuer's key with the algorithm both name. ECDSA pairs `ring`
-//! has no verifier for (P-521, SHA-1, SHA-224, SHA-512) verify on `RustCrypto`'s curves.
+//! `X509_verify` on `aws-lc-rs`: the outer and inner signature algorithms must be identical, and the
+//! signature must verify under the issuer's key with the algorithm both name. ECDSA pairs other than
+//! ES256 / ES384 (P-521, SHA-1, SHA-224, SHA-512) verify on `RustCrypto`'s curves.
 
-use ring::signature::{self as ring_signature, RsaPublicKeyComponents, UnparsedPublicKey, VerificationAlgorithm};
+use aws_lc_rs::signature::{self as lc_signature, RsaPublicKeyComponents, UnparsedPublicKey, VerificationAlgorithm};
 
 use crate::asn1::{DerElement, TagClass};
 use crate::signature::ec_der;
@@ -50,7 +50,7 @@ enum SignatureAlgorithm {
     Pss(Hash),
     Ecdsa(Hash),
     Ed25519,
-    /// A signature algorithm `ring` has no verifier for (Ed448, DSA, …).
+    /// A signature algorithm `aws-lc-rs` has no verifier for (Ed448, DSA, …).
     Unverifiable,
 }
 
@@ -83,22 +83,22 @@ pub(crate) fn signed_by(tbs: &[u8], signed: &Signed, issuer_spki: &[u8]) -> Sign
     };
     let verified = match (algorithm, key_der::spki(issuer_spki)) {
         (SignatureAlgorithm::Pkcs1(hash), Some(Public::Rsa { n, e })) => {
-            let parameters: &ring_signature::RsaParameters = match hash {
-                Hash::Sha1 => &ring_signature::RSA_PKCS1_1024_8192_SHA1_FOR_LEGACY_USE_ONLY,
+            let parameters: &lc_signature::RsaParameters = match hash {
+                Hash::Sha1 => &lc_signature::RSA_PKCS1_1024_8192_SHA1_FOR_LEGACY_USE_ONLY,
                 Hash::Sha224 => return SignatureCheck::Unsupported,
-                Hash::Sha256 => &ring_signature::RSA_PKCS1_1024_8192_SHA256_FOR_LEGACY_USE_ONLY,
-                Hash::Sha384 => &ring_signature::RSA_PKCS1_2048_8192_SHA384,
-                Hash::Sha512 => &ring_signature::RSA_PKCS1_1024_8192_SHA512_FOR_LEGACY_USE_ONLY,
+                Hash::Sha256 => &lc_signature::RSA_PKCS1_1024_8192_SHA256_FOR_LEGACY_USE_ONLY,
+                Hash::Sha384 => &lc_signature::RSA_PKCS1_2048_8192_SHA384,
+                Hash::Sha512 => &lc_signature::RSA_PKCS1_1024_8192_SHA512_FOR_LEGACY_USE_ONLY,
             };
             RsaPublicKeyComponents { n: &n, e: &e }
                 .verify(parameters, tbs, signature)
                 .is_ok()
         }
         (SignatureAlgorithm::Pss(hash), Some(Public::Rsa { n, e })) => {
-            let parameters: &ring_signature::RsaParameters = match hash {
-                Hash::Sha256 => &ring_signature::RSA_PSS_2048_8192_SHA256,
-                Hash::Sha384 => &ring_signature::RSA_PSS_2048_8192_SHA384,
-                Hash::Sha512 => &ring_signature::RSA_PSS_2048_8192_SHA512,
+            let parameters: &lc_signature::RsaParameters = match hash {
+                Hash::Sha256 => &lc_signature::RSA_PSS_2048_8192_SHA256,
+                Hash::Sha384 => &lc_signature::RSA_PSS_2048_8192_SHA384,
+                Hash::Sha512 => &lc_signature::RSA_PSS_2048_8192_SHA512,
                 Hash::Sha1 | Hash::Sha224 => return SignatureCheck::Unsupported,
             };
             RsaPublicKeyComponents { n: &n, e: &e }
@@ -107,10 +107,10 @@ pub(crate) fn signed_by(tbs: &[u8], signed: &Signed, issuer_spki: &[u8]) -> Sign
         }
         (SignatureAlgorithm::Ecdsa(hash), Some(Public::Ec { curve, x, y })) => {
             let verification: &dyn VerificationAlgorithm = match (curve, hash) {
-                (EcCurve::P256, Hash::Sha256) => &ring_signature::ECDSA_P256_SHA256_ASN1,
-                (EcCurve::P256, Hash::Sha384) => &ring_signature::ECDSA_P256_SHA384_ASN1,
-                (EcCurve::P384, Hash::Sha256) => &ring_signature::ECDSA_P384_SHA256_ASN1,
-                (EcCurve::P384, Hash::Sha384) => &ring_signature::ECDSA_P384_SHA384_ASN1,
+                (EcCurve::P256, Hash::Sha256) => &lc_signature::ECDSA_P256_SHA256_ASN1,
+                (EcCurve::P256, Hash::Sha384) => &lc_signature::ECDSA_P256_SHA384_ASN1,
+                (EcCurve::P384, Hash::Sha256) => &lc_signature::ECDSA_P384_SHA256_ASN1,
+                (EcCurve::P384, Hash::Sha384) => &lc_signature::ECDSA_P384_SHA384_ASN1,
                 _ => {
                     return check(ec_der::to_raw(signature, curve.coordinate_bytes()).is_ok_and(|raw| {
                         nist::verify_prehash(curve, &key_der::uncompressed(&x, &y), &digest(hash, tbs), &raw)
@@ -122,7 +122,7 @@ pub(crate) fn signed_by(tbs: &[u8], signed: &Signed, issuer_spki: &[u8]) -> Sign
                 .is_ok()
         }
         (SignatureAlgorithm::Ed25519, Some(Public::Ed25519(public))) => {
-            UnparsedPublicKey::new(&ring_signature::ED25519, public)
+            UnparsedPublicKey::new(&lc_signature::ED25519, public)
                 .verify(tbs, signature)
                 .is_ok()
         }
@@ -180,7 +180,7 @@ fn algorithm(identifier: &DerElement) -> Option<SignatureAlgorithm> {
     })
 }
 
-/// RSASSA-PSS-params `ring` can verify: SHA-256/384/512, MGF1 with the same hash, a salt as long
+/// RSASSA-PSS-params `aws-lc-rs` can verify: SHA-256/384/512, MGF1 with the same hash, a salt as long
 /// as the hash, the default trailer.
 fn pss(parameters: &DerElement) -> Option<Hash> {
     let mut hash = None;

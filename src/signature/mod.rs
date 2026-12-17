@@ -1,4 +1,4 @@
-//! JWS signature algorithms, signers and verifiers over keys, on `ring`.
+//! JWS signature algorithms, signers and verifiers over keys, on `aws-lc-rs`.
 
 pub mod ec_der;
 pub mod keys;

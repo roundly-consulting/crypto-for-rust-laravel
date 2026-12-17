@@ -1,8 +1,8 @@
-//! The NIST-curve arithmetic `ring` lacks, on `RustCrypto`'s `p256` / `p384` / `p521` (named
-//! exceptions, owner answers Q1 + Q29): ECDSA on P-521, a public point from a private scalar, and
+//! NIST-curve arithmetic on `RustCrypto`'s `p256` / `p384` / `p521` (named exceptions, owner answers
+//! Q1 + Q29): ECDSA on P-521, a public point from a private scalar, and
 //! ECDSA over any digest (X.509's SHA-1, SHA-224 and SHA-512 on P-256 / P-384).
 //!
-//! ES256 and ES384 still sign and verify on `ring`; this module serves only what it can't.
+//! ES256 and ES384 sign and verify on `aws-lc-rs`; this module serves the rest.
 
 use zeroize::Zeroizing;
 
@@ -96,14 +96,14 @@ pub(crate) fn generate(curve: EcCurve) -> Result<(Zeroizing<Vec<u8>>, Vec<u8>)> 
 
 #[cfg(test)]
 mod tests {
-    use ring::signature::{ECDSA_P256_SHA256_FIXED, ECDSA_P384_SHA384_FIXED, UnparsedPublicKey};
+    use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED, ECDSA_P384_SHA384_FIXED, UnparsedPublicKey};
 
     use super::{EcCurve, generate, public_point, sign_prehash, verify_prehash};
     use crate::hash::HashAlgorithm;
 
     #[test]
     fn signatures_made_here_verify_on_ring_and_back() {
-        for (curve, hash, ring) in [
+        for (curve, hash, fixed) in [
             (EcCurve::P256, HashAlgorithm::Sha256, &ECDSA_P256_SHA256_FIXED),
             (EcCurve::P384, HashAlgorithm::Sha384, &ECDSA_P384_SHA384_FIXED),
         ] {
@@ -111,7 +111,7 @@ mod tests {
             assert_eq!(public_point(curve, &scalar), Some(point.clone()));
             let signature = sign_prehash(curve, &scalar, &hash.hash(b"m")).expect("signs");
             assert!(
-                UnparsedPublicKey::new(ring, &point).verify(b"m", &signature).is_ok(),
+                UnparsedPublicKey::new(fixed, &point).verify(b"m", &signature).is_ok(),
                 "{curve:?}"
             );
             assert!(verify_prehash(curve, &point, &hash.hash(b"m"), &signature), "{curve:?}");
