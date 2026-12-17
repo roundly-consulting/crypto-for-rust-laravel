@@ -23,17 +23,11 @@ features = ["testing"]
 
 [dependencies]
 laravel-rust = { version = "0.4", default-features = false }
-# Digests, HMAC, AES-GCM, RSA/ECDSA/Ed25519: the backend laravel-rust 0.4 itself uses (rustls), so it is
+# Digests, HMAC, AES-GCM, RSA/ECDSA (P-256, P-384, P-521)/Ed25519: the backend laravel-rust 0.4 itself uses (rustls), so it is
 # in its tree; `ring` left it in 0.4. The features laravel-rust enables, nothing more.
 aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys", "alloc"] }
 crypto-bigint = { version = "0.7", default-features = false, features = ["alloc"] }
 package-toolkit-for-rust-laravel = { version = "0.2" }
-# Named exceptions (owner answers Q1 + Q29, taken on `ring`): ES512 (P-521),
-# public points derived from private scalars, and ECDSA over any hash in X.509. `p256` is already
-# in laravel-rust's tree (aws-sigv4).
-p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
-p384 = { version = "0.14", default-features = false, features = ["ecdsa"] }
-p521 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 rand_core = { version = "0.10", default-features = false }
 rsa = { version = "0.10", default-features = false, features = ["std", "encoding"] }
 serde = { version = "1", features = ["derive"] }

@@ -16,6 +16,9 @@ All notable changes to `crypto-for-rust-laravel` are documented in this file. Th
 - RSA private keys sign, and `RsaKey::generate` makes keys, up to 8192 bits, as in PHP (0.1 stopped at
   4096, the limit `ring` set). 2048-, 3072-, 4096- and 8192-bit keys generate on `aws-lc-rs`, other
   sizes on `rsa`. `WeakKey::RsaPrivateTooLarge` is no longer returned.
+- ES512 (P-521) signs, verifies and generates on `aws-lc-rs`, and so do a public point derived from a
+  private scalar and X.509's ECDSA over SHA-1, SHA-224 or SHA-512: the `p256`, `p384` and `p521`
+  dependencies are gone. Same bytes and verdicts (goldens, Wycheproof and the X.509 suite unchanged).
 
 ## 0.1.0 - 2026-12-16
 

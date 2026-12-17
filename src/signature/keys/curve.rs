@@ -63,19 +63,39 @@ impl EcCurve {
         Self::ALL.into_iter().find(|curve| curve.oid() == oid)
     }
 
-    pub(crate) fn fixed_signing(self) -> Option<&'static aws_lc_rs::signature::EcdsaSigningAlgorithm> {
+    /// The curve's JWS signing algorithm on `aws-lc-rs` (raw `r ‖ s`): ES256, ES384 or ES512.
+    pub(crate) fn fixed_signing(self) -> &'static aws_lc_rs::signature::EcdsaSigningAlgorithm {
         match self {
-            Self::P256 => Some(&aws_lc_rs::signature::ECDSA_P256_SHA256_FIXED_SIGNING),
-            Self::P384 => Some(&aws_lc_rs::signature::ECDSA_P384_SHA384_FIXED_SIGNING),
-            Self::P521 => None,
+            Self::P256 => &aws_lc_rs::signature::ECDSA_P256_SHA256_FIXED_SIGNING,
+            Self::P384 => &aws_lc_rs::signature::ECDSA_P384_SHA384_FIXED_SIGNING,
+            Self::P521 => &aws_lc_rs::signature::ECDSA_P521_SHA512_FIXED_SIGNING,
         }
     }
 
-    pub(crate) fn fixed_verification(self) -> Option<&'static aws_lc_rs::signature::EcdsaVerificationAlgorithm> {
+    /// The curve's JWS verification algorithm on `aws-lc-rs` (raw `r ‖ s`).
+    pub(crate) fn fixed_verification(self) -> &'static aws_lc_rs::signature::EcdsaVerificationAlgorithm {
         match self {
-            Self::P256 => Some(&aws_lc_rs::signature::ECDSA_P256_SHA256_FIXED),
-            Self::P384 => Some(&aws_lc_rs::signature::ECDSA_P384_SHA384_FIXED),
-            Self::P521 => None,
+            Self::P256 => &aws_lc_rs::signature::ECDSA_P256_SHA256_FIXED,
+            Self::P384 => &aws_lc_rs::signature::ECDSA_P384_SHA384_FIXED,
+            Self::P521 => &aws_lc_rs::signature::ECDSA_P521_SHA512_FIXED,
+        }
+    }
+
+    /// The SHA-2 digest that pairs with [`fixed_verification`](Self::fixed_verification).
+    pub(crate) fn digest(self) -> &'static aws_lc_rs::digest::Algorithm {
+        match self {
+            Self::P256 => &aws_lc_rs::digest::SHA256,
+            Self::P384 => &aws_lc_rs::digest::SHA384,
+            Self::P521 => &aws_lc_rs::digest::SHA512,
+        }
+    }
+
+    /// The ECDH algorithm on the same curve (`aws-lc-rs` derives a public point there).
+    pub(crate) fn agreement(self) -> &'static aws_lc_rs::agreement::Algorithm {
+        match self {
+            Self::P256 => &aws_lc_rs::agreement::ECDH_P256,
+            Self::P384 => &aws_lc_rs::agreement::ECDH_P384,
+            Self::P521 => &aws_lc_rs::agreement::ECDH_P521,
         }
     }
 
