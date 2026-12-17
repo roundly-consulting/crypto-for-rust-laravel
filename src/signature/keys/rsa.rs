@@ -1,6 +1,8 @@
 use std::fmt;
 use std::sync::Arc;
 
+use aws_lc_rs::encoding::AsDer;
+use aws_lc_rs::rsa::KeySize;
 use aws_lc_rs::signature::RsaKeyPair;
 use zeroize::Zeroizing;
 
@@ -9,12 +11,11 @@ use crate::error::{CryptoError, KeyLoad, Result, WeakKey};
 use crate::signature::Algorithm;
 use crate::signature::keys::der::{self, Private, Public};
 
+/// PHP's `RsaKey::MIN_BITS` and `MAX_BITS`: public keys, private keys and generation alike.
 const MIN_BITS: usize = 2048;
 const MAX_BITS: usize = 8192;
-/// RSA keys sign up to 4096 bits: the limit `ring` set in 0.1, kept on `aws-lc-rs` (plan D10: every
-/// signature goes through it).
-const MAX_PRIVATE_BITS: usize = 4096;
-/// Exponents verify up to 2^33 − 1 only: the limit `ring` set in 0.1, kept on `aws-lc-rs`.
+/// Exponents verify up to 2^33 − 1 only: AWS-LC's denial-of-service limit (`rsa_check_public_key`), which
+/// `aws-lc-rs` doesn't let a caller lift.
 const MAX_EXPONENT_BITS: usize = 33;
 
 /// An RSA key: public (`n`, `e`), or a key pair that can sign.
@@ -62,8 +63,8 @@ impl RsaKey {
 
     /// Reads a private key from PEM text: PKCS#8 `PRIVATE KEY` or PKCS#1 `RSA PRIVATE KEY`.
     ///
-    /// Fails as [`public`](Self::public) does, and on a key over 4096 bits (the most this crate
-    /// signs with) or one `aws-lc-rs` refuses (an exponent under 65537, inconsistent parameters).
+    /// Fails as [`public`](Self::public) does, and on a key `aws-lc-rs` refuses (an exponent under
+    /// 65537, inconsistent parameters).
     pub fn private(pem: impl AsRef<[u8]>) -> Result<Self> {
         match der::private_from_pem(pem.as_ref()) {
             Some(Private::Rsa { pkcs1, n, e }) => Self::checked(n, e, Some(Zeroizing::new(pkcs1)), "private"),
@@ -86,10 +87,9 @@ impl RsaKey {
         Self::public(pem::encode("PUBLIC KEY", &der::rsa_spki(modulus, exponent)))
     }
 
-    /// Generates a key pair of `bits` bits (2048 to 4096) with exponent 65537.
+    /// Generates a key pair of `bits` bits (2048 to 8192, as PHP) with exponent 65537.
     ///
-    /// Fails on a size under 2048 or over 4096 bits (PHP allows 8192; this crate signs up to 4096),
-    /// and when generation fails.
+    /// Fails on a size under 2048 or over 8192 bits, and when generation fails.
     pub fn generate(bits: usize) -> Result<Self> {
         if bits < MIN_BITS {
             return Err(WeakKey::RsaTooSmall(bits).into());
@@ -97,13 +97,23 @@ impl RsaKey {
         if bits > MAX_BITS {
             return Err(WeakKey::RsaTooLarge(bits).into());
         }
-        if bits > MAX_PRIVATE_BITS {
-            return Err(WeakKey::RsaPrivateTooLarge(bits).into());
-        }
-        let key =
-            ::rsa::PrivateKey::new(&mut crate::signature::keys::Rng, bits).map_err(|_| KeyLoad::GenerationFailed)?;
-        let pkcs8 = ::rsa::pkcs8::EncodePrivateKey::to_pkcs8_der(&key).map_err(|_| KeyLoad::GenerationFailed)?;
-        Self::private(pem::encode("PRIVATE KEY", pkcs8.as_bytes())).map_err(|_| KeyLoad::GenerationFailed.into())
+        // The common sizes on `aws-lc-rs` (an 8192-bit key in seconds); any other size on the `rsa`
+        // crate (named exception: key generation only).
+        let pkcs8 = if let Some(size) = standard_size(bits) {
+            RsaKeyPair::generate(size)
+                .and_then(|pair| pair.as_der())
+                .map(|der| der.as_ref().to_vec())
+                .map_err(|_| KeyLoad::GenerationFailed)?
+        } else {
+            let key = ::rsa::PrivateKey::new(&mut crate::signature::keys::Rng, bits)
+                .map_err(|_| KeyLoad::GenerationFailed)?;
+            ::rsa::pkcs8::EncodePrivateKey::to_pkcs8_der(&key)
+                .map_err(|_| KeyLoad::GenerationFailed)?
+                .as_bytes()
+                .to_vec()
+        };
+        let pkcs8 = Zeroizing::new(pkcs8);
+        Self::private(pem::encode("PRIVATE KEY", &pkcs8)).map_err(|_| KeyLoad::GenerationFailed.into())
     }
 
     fn checked(n: Vec<u8>, e: Vec<u8>, pkcs1: Option<Zeroizing<Vec<u8>>>, kind: &str) -> Result<Self> {
@@ -124,9 +134,6 @@ impl RsaKey {
         let private = match pkcs1 {
             None => None,
             Some(pkcs1) => {
-                if bits > MAX_PRIVATE_BITS {
-                    return Err(WeakKey::RsaPrivateTooLarge(bits).into());
-                }
                 let pair = RsaKeyPair::from_der(&pkcs1).map_err(|_| KeyLoad::Unreadable(kind.to_owned()))?;
                 Some(Arc::new(RsaPrivate { pkcs1, pair }))
             }
@@ -193,6 +200,16 @@ fn wrong_type(kind: &str) -> CryptoError {
         expected: "RSA".to_owned(),
     }
     .into()
+}
+
+fn standard_size(bits: usize) -> Option<KeySize> {
+    match bits {
+        2048 => Some(KeySize::Rsa2048),
+        3072 => Some(KeySize::Rsa3072),
+        4096 => Some(KeySize::Rsa4096),
+        8192 => Some(KeySize::Rsa8192),
+        _ => None,
+    }
 }
 
 pub(crate) fn bit_length(magnitude: &[u8]) -> usize {

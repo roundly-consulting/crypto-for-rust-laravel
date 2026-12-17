@@ -220,15 +220,16 @@ pub enum WeakKey {
     /// An RSA key over 8192 bits.
     #[error("The RSA key must be at most 8192 bits; got [{0}].")]
     RsaTooLarge(usize),
-    /// A private RSA key over 4096 bits: signing stops there (the limit `ring` set in 0.1, kept
-    /// on `aws-lc-rs`). Public keys up to 8192 bits still verify. (Rust only; PHP signs up to 8192.)
+    /// No longer returned: since 0.2.0 private keys sign up to 8192 bits, as in PHP (0.1 stopped
+    /// at 4096, the limit `ring` set). Kept so existing matches still compile.
     #[error("An RSA private key must be at most 4096 bits to sign; got [{0}].")]
     RsaPrivateTooLarge(usize),
     /// An even RSA exponent, or one below 3.
     #[error("The RSA public exponent must be an odd integer of at least 3 (65537 is the norm).")]
     RsaBadExponent,
-    /// An RSA exponent of 2^33 or more: verification stops below it (the limit `ring` set in 0.1,
-    /// kept on `aws-lc-rs`), so the key could never verify. (Rust only; OpenSSL takes any size.)
+    /// An RSA exponent of 2^33 or more: verification stops below it (AWS-LC's denial-of-service limit, which
+    /// `aws-lc-rs` doesn't let a caller lift), so the key could never verify. (Rust only; OpenSSL
+    /// takes any size.)
     #[error("The RSA public exponent must be below 2^33 (65537 is the norm).")]
     RsaLargeExponent,
     /// A curve name this crate does not know.

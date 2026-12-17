@@ -11,8 +11,11 @@ All notable changes to `crypto-for-rust-laravel` are documented in this file. Th
 - Builds on Laravel Rust 0.4 (`laravel-rust = "0.4"`).
 - Digests, HMAC, AES-256-GCM and RSA / ECDSA (P-256, P-384) / Ed25519 run on `aws-lc-rs`, the backend
   Laravel Rust 0.4 itself uses, instead of `ring`, which left its dependency tree. Same bytes (the PHP
-  goldens and Wycheproof vectors pass unchanged) and the same key limits (RSA signing up to 4096 bits,
-  exponents below 2^33). Building needs a C compiler, as Laravel Rust 0.4's TLS does.
+  goldens and Wycheproof vectors pass unchanged) and the same exponent limit (below 2^33). Building
+  needs a C compiler, as Laravel Rust 0.4's TLS does.
+- RSA private keys sign, and `RsaKey::generate` makes keys, up to 8192 bits, as in PHP (0.1 stopped at
+  4096, the limit `ring` set). 2048-, 3072-, 4096- and 8192-bit keys generate on `aws-lc-rs`, other
+  sizes on `rsa`. `WeakKey::RsaPrivateTooLarge` is no longer returned.
 
 ## 0.1.0 - 2026-12-16
 
