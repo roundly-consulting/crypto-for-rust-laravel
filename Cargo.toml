@@ -22,7 +22,7 @@ testing = []
 features = ["testing"]
 
 [dependencies]
-laravel-rust = { version = "0.4", default-features = false }
+laravel-rust = { version = "0.6", default-features = false }
 # Digests, HMAC, AES-GCM, RSA/ECDSA (P-256, P-384, P-521)/Ed25519: the backend laravel-rust 0.4 itself uses (rustls), so it is
 # in its tree; `ring` left it in 0.4. The features laravel-rust enables, nothing more.
 aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys", "alloc"] }
@@ -41,7 +41,7 @@ zeroize = "1.8"
 
 [dev-dependencies]
 crypto-for-rust-laravel = { path = ".", features = ["testing"] }
-laravel-rust = { version = "0.4", default-features = false }
+laravel-rust = { version = "0.6", default-features = false }
 testing-for-rust-laravel = { version = "0.2" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
